@@ -1,0 +1,110 @@
+# A Thermorossi pellet stove in Home Assistant, through an ESP32 on the RS-485 bus of its RJ45
+# port. Wiring: ../docs/hardware.md. Entities: ../docs/home-assistant.md.
+esphome:
+  name: pellet-stove
+  friendly_name: Pellet stove
+  min_version: 2026.11.0
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+# Never reboot for want of Home Assistant or Wi-Fi: the panel sends its schedule only once, when
+# it adopts the module.
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption: {}  # with the api's key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+
+time:
+  - platform: homeassistant
+    id: home_time
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+uart:
+  id: stove_bus
+  tx_pin: GPIO17  # to the transceiver's DI
+  rx_pin: GPIO16  # to the transceiver's RO
+  # A transceiver without automatic direction control: its DE and RE, together.
+  # flow_control_pin: GPIO4
+  baud_rate: 38400
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+
+thermorossi_rs485:
+  uart_id: stove_bus
+  time_id: home_time
+
+switch:
+  - platform: thermorossi_rs485
+    stove:
+      name: None
+
+sensor:
+  - platform: thermorossi_rs485
+    flue_gas_temperature:
+      name: Flue gas temperature
+    power_level:
+      name: Power level
+    fan_level:
+      name: Fan level
+    setpoint:
+      name: Setpoint
+    clock_offset:
+      name: Clock offset
+    exhaust_fan_speed:
+      name: Exhaust fan speed
+      # At most every 10 s, the last value always sent.
+      filters: &every_10s
+        - timeout:
+            timeout: 10s
+            value: last
+        - throttle_with_priority: 10s
+    board_temperature:
+      name: Board temperature
+    auger_run_time:
+      name: Auger run time
+      filters: *every_10s
+
+binary_sensor:
+  - platform: thermorossi_rs485
+    alarm:
+      name: Alarm
+    pellets_low:
+      name: Pellets
+    schedule:
+      name: Schedule
+    panel_link:
+      name: Panel link
+    auger:
+      name: Auger
+
+text_sensor:
+  - platform: thermorossi_rs485
+    status:
+      name: Status
+    phase:
+      name: Phase
+    stove_clock:
+      name: Stove clock
+    alarms:
+      name: Alarms
+    week:
+      name: Week
