@@ -1,37 +1,50 @@
 # thermorossi-rs485
 
-Read a Thermorossi pellet stove and turn it on and off through the RJ45 port at its back, without
-the iControl Wi-Fi module and without the cloud.
+Read a Thermorossi pellet stove and turn it on and off through the RJ45 port at its back, from
+Home Assistant, without the iControl Wi-Fi module and without the cloud.
 
 ```mermaid
 flowchart LR
   P[Stove control panel] <-- RS-485 --> B[Power board]
-  P <-- RS-485 --> T[thermorossi-rs485<br>as the Wi-Fi module]
-  T <-- MQTT --> H[Home Assistant]
+  P <-- RS-485 --> T["thermorossi-rs485<br>as the Wi-Fi module"]
+  T <-- "MQTT or ESPHome" --> H[Home Assistant]
 ```
 
 The stove's panel drives an RS-485 bus (Modbus RTU, 38400 baud). After power-on it looks for a
 Wi-Fi module at address 66; this project answers there, like the official module. The panel then
 sends it its whole state (status, power, fan, setpoint, flue gas temperature, clock, schedule) and
-takes on/off commands from it.
+takes on and off commands from it. Listening to the panel and the power board adds the fire's
+phase, the exhaust fan speed and the auger.
 
-**Status: early.** Reading works, and so do on and off. Power level, fan level and setpoint
-commands are not found yet. The Home Assistant bridge is in progress.
+**Status: early.** Reading works, and so do on and off. The commands for the power level, the fan
+level and the setpoint are not found yet ([research.md](docs/research.md)).
 
-The protocol, the pinout and the registers: [docs/protocol.md](docs/protocol.md).
+## Two ways
 
-## Hardware
+- **A Linux computer** near the stove (a Raspberry Pi is plenty) with a USB RS-485 adapter, running
+  `thermorossi-rs485 bridge`: MQTT, with Home Assistant's discovery. Tried on a stove.
+- **An ESP32** with an RS-485 transceiver, running the ESPHome component of this repository. Built
+  and tested against recordings and a simulated panel, not yet on a stove.
 
-- A Linux computer near the stove (a Raspberry Pi is plenty).
-- A USB to RS-485 adapter with automatic direction control.
-- An Ethernet cable, cut: one end goes into the stove, the bare wires to the adapter.
+Both expose the same entities: [docs/home-assistant.md](docs/home-assistant.md).
 
-| Stove RJ45 pin | T568B colour | Adapter |
+| Doc | What |
+|---|---|
+| [hardware.md](docs/hardware.md) | parts, wiring, the first capture, the bench test |
+| [home-assistant.md](docs/home-assistant.md) | entities, commands, MQTT topics, examples |
+| [esphome.md](docs/esphome.md) | the ESP32 firmware |
+| [protocol.md](docs/protocol.md) | the bus, the registers, the commands |
+| [research.md](docs/research.md) | what is left to find, and the trials |
+
+## The command line
+
+| Command | What it does | Sends |
 |---|---|---|
-| 5 | white-blue | A (+) |
-| 4 | blue | B (−) |
-| 2 | orange | GND |
-| 1 | white-orange | **nothing**: the stove's supply, insulate it |
+| `thermorossi-rs485 capture FILE` | records the bus | nothing |
+| `thermorossi-rs485 decode FILE` | tells what a capture says: frames, state changes, last state | |
+| `thermorossi-rs485 anonymise FILE OUT` | copies a capture with its times, clock and schedule replaced, to share it | |
+| `thermorossi-rs485 bridge` | answers as the Wi-Fi module and bridges to MQTT | answers to the panel |
+| `thermorossi-rs485 simulate --port P` | plays the stove's panel, to try a module on the bench; gives up on a bus that already talks | polls of address 66 |
 
 ## Safety
 
@@ -42,6 +55,8 @@ The protocol, the pinout and the registers: [docs/protocol.md](docs/protocol.md)
   Wire the cable with the stove off.
 - **Never write to the power board** (slave 55): the panel drives the combustion through it. This
   project only does what the official module does.
+- **If the bridge stops, the stove does not**: the panel stays in charge, with its buttons and its
+  schedule.
 - Unofficial, not affiliated with Thermorossi, at your own risk.
 
 ## Tested on
@@ -50,7 +65,7 @@ The protocol, the pinout and the registers: [docs/protocol.md](docs/protocol.md)
 |---|---|---|---|
 | 7000 TCOM | 23-09-2020 | yes | yes |
 
-Other models: please open an issue with a read-only capture.
+Other models: please open an issue with an anonymised capture ([hardware.md](docs/hardware.md#check-before-anything-else)).
 
 ## License
 
