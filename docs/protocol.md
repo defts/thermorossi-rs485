@@ -8,7 +8,7 @@ read-only capture before writing anything.
 ```mermaid
 flowchart LR
   P["Control panel<br>bus master"] -- "each cycle:<br>read 0-31, write 32-95" --> B["Power board<br>slave 55"]
-  P -- "after power-on:<br>read 0-3, write its state" --> M["Wi-Fi module<br>slave 66"]
+  P -- "read 0-3, write its state" --> M["Wi-Fi module<br>slave 66"]
   M -. "commands in<br>its register 1" .-> P
 ```
 
@@ -16,7 +16,8 @@ flowchart LR
   measurements, writes its orders back, and holds the clock and the weekly schedule.
 - **The Wi-Fi module is a slave at address 66.** The panel writes its whole state into it and reads
   its first four registers to pick up commands. This project answers at that address.
-- **The panel looks for the module only right after power-on**, for about 27 seconds.
+- **The panel looks for the module only right after power-on**, for about 27 seconds. Once it has
+  adopted a module, it keeps polling it.
 
 ## Physical layer
 
@@ -33,8 +34,10 @@ Ethernet port puts a transformer across each pair, and pins 1-2 carry the supply
 
 - **Modbus RTU, 38400 baud, 8 data bits, no parity.** The panel's frames read cleanly as 8N1, and
   frames sent in 8N1 are accepted.
-- The bus is biased (A above B at rest); a USB adapter with its own 470 Ω bias resistors and no
-  termination works.
+- The bus is biased by the stove (A 2.7 V above B at rest). A USB adapter with its own 470 Ω bias
+  resistors and no termination works. A 120 Ω terminator, which many adapters carry, has not been
+  tried.
+- How much current pin 1 can give is not known: the official module runs from it.
 - Pins 3, 6, 7 and 8 read 0 V against both the supply and the ground. A continuity check, stove
   unplugged, would tell whether one of them is wired to anything.
 
@@ -47,19 +50,21 @@ One exchange repeats every **0.45 s** (every 0.8 s once a module is present), be
 2. function 16, write registers **32-95** (the panel's orders).
 
 Timing without a module, from the end of one frame to the next: after the board answers the read,
-the bus is silent
-for **190 to 420 ms** before the panel writes; after the board acknowledges the write, about **65
-ms** before the next read. A third party that wants to talk should do it in the first window.
+the bus is silent for **190 to 420 ms** before the panel writes; after the board acknowledges the
+write, about **65 ms** before the next read.
 
 The board answers function 3 for registers 0 to 127 (64-127 read 0) and **ignores everything else
 silently**: no exception for an unknown range, no answer to function 4. Do not write to the board:
 the panel rewrites registers 32-95 twice a second, and they drive the combustion.
 
+Listening to this exchange costs nothing and gives more than the module receives: the exhaust fan
+speed, the phase of the fire, the auger.
+
 ### Registers read from the board (0-31)
 
 | Reg | Meaning | Seen |
 |---|---|---|
-| 2 | bit 0 toggles every 3-4 s while running (pellet auger, probably) | 96 / 97 |
+| 2 | bit 0 toggles every 3-4 s while burning (pellet auger, probably) | 96 / 97 |
 | 3 | unknown | 3 at rest, 1 during the start |
 | 4 | analog input, noisy | 49-51 |
 | 5 | exhaust fan speed, measured (rpm) | follows register 40 within ~6 s |
@@ -74,11 +79,23 @@ the panel rewrites registers 32-95 twice a second, and they drive the combustion
 
 | Reg | Meaning | Seen |
 |---|---|---|
-| 35 | phase; +32 marks a sub-step | 0 off, 12 start, 13 igniter on, 15 flame detected, 14 burning, 4 or 6 shutting down (36, 38 later in the shutdown) |
+| 35 | phase, + 32 for a sub-step | see below |
 | 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off |
 | 40 | exhaust fan speed setpoint (rpm), ramped | 2600 at start, 1600 during ignition, 1800 to 2050+ burning, 2400 while shutting down |
 | 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5 |
 | 32, 33, 42, 43, 46 | constants (42 holds 55, the board's address) | 26025, 2, 55, 450, 32 |
+
+Phases of register 35, the sub-step bit (32) removed:
+
+| Phase | Meaning | Seen |
+|---|---|---|
+| 0 | off | |
+| 12 | start | about 10 s |
+| 13 | igniter on | 7.5 minutes |
+| 15 | flame detected | about 2 minutes; 47 for a few seconds |
+| 14 | burning | 46 for 2 s about every 70 s |
+| 6 | shutting down after burning | 38 for about 20 minutes, then 36, then 0 |
+| 4 | shutting down during the start | then 36; the panel can start again from 36 |
 
 ## The panel and the Wi-Fi module
 
@@ -89,7 +106,15 @@ After power-on, the panel sends to address **66** (`0x42`) a read of registers 0
 does not ask again until the next power-on.
 
 Answering with register 0 = `0x8000` and register 3 = `0x2006` (registers 1 and 2 at 0) is enough:
-the panel adopts the module at once.
+the panel adopts the module at once. Once adopted, the module is polled for good: restarts of the
+module of a second or two went unnoticed. Longer silences have not been tried.
+
+### Timing
+
+The panel waits about 100 ms for an answer. When one is missing, its next read can be of registers
+0-1 instead of 0-3. Answers from a USB adapter on a Raspberry Pi, a few milliseconds after the
+request, are taken. A module that hears anything after a request answers nothing: the panel has
+moved on, and the answer would talk over it.
 
 ### What the panel writes into the module
 
@@ -106,48 +131,73 @@ Then, while the module answers:
 | read registers 0-3 | every cycle, about 0.8 s |
 | write register 3 = `0x2000` | about every 1.6 s |
 | write register 22 (clock) | every minute |
-| write registers 1-24 | whenever something changes |
+| write registers 1-24 | whenever one of them changes, flue gas temperature included |
 
-This is the register map the official module serves over HTTP (see
-[thermorossi-ha](https://github.com/notarobot63/thermorossi-ha/blob/master/WINET_API.md)):
+Most of the schedule (registers 25-65; 24 also comes with 1-24) and the firmware strings are
+written only at detection: a module that restarts later does not get them again.
 
-| Reg | Meaning | Encoding |
-|---|---|---|
-| 0 | command counter | `0x8000` + n |
-| 1 | command mailbox | see below; the panel clears it |
-| 3 | model flags | the panel writes `0x2000` (bit 13: Wi-Fi) |
-| 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 sun out |
-| 7 | flags | bit 0 schedule enabled, bit 6 room control, bit 7 eco; 129 seen while starting |
-| 8, 9 | alarms (bits 0-15, 16-31) | |
-| 10 | pellets | 0 OK |
-| 12 | power level | 0 off, 1-5 |
-| 13 | room fan level | 1-6 |
-| 15 | temperature setpoint | °C = value × 0.25 − 18 (160 = 22 °C) |
-| 16 | room temperature (room control) | same encoding |
-| 17-20 | water probes | 99 on an air stove |
-| 21 | flue gas temperature | °C |
-| 22 | clock | day × 2048 + hour × 64 + minute, day 0 = Monday |
-| 24-65 | weekly schedule | 6 registers a day from Monday: three (on, off) slots, each `hour << 8 \| minute` |
+The register map is the one the official module serves over HTTP (see
+[thermorossi-ha](https://github.com/notarobot63/thermorossi-ha/blob/master/WINET_API.md)); the
+values in *Seen* were checked on this stove, the others come from there.
+
+| Reg | Meaning | Encoding | Seen |
+|---|---|---|---|
+| 0 | command counter | `0x8000` + n | |
+| 1 | command mailbox | see below | |
+| 3 | model flags | the panel writes `0x2000` (bit 13: Wi-Fi) | `0x2000` |
+| 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 7 |
+| 7 | flags | bit 0 schedule enabled, bit 6 room control, bit 7 eco | 1 off, 129 starting, 0 schedule disabled |
+| 8, 9 | alarms (bits 0-15, 16-31) | see below | 0 |
+| 10 | pellets | 0 OK, else low | 0 |
+| 12 | power level | 0 off, 1-5 | 0, 2 |
+| 13 | room fan level | 1-6 | 1 |
+| 15 | temperature setpoint | °C = value × 0.25 − 18 | 160 (22 °C) |
+| 16 | room temperature (room control) | same encoding; 0 without a probe | 0 |
+| 17-20 | water probes | 99 on an air stove | 99 |
+| 21 | flue gas temperature | °C | 31 to 35 cold |
+| 22 | clock | day × 2048 + hour × 64 + minute, day 0 = Monday | checked against the date |
+| 24-65 | weekly schedule | 6 registers a day from Monday: three (on, off) slots, each `hour << 8 \| minute`; 0, 0 unused | |
+
+Alarm bits (registers 8 and 9, from the official module's page; none seen yet):
+
+| Bit | Alarm | Bit | Alarm |
+|---|---|---|---|
+| 0 | no pellets | 9 | probe S2 disconnected |
+| 1 | ignition failed | 10 | domestic water probe disconnected |
+| 2 | flue gas blocked | 11 | STA probe disconnected |
+| 3 | maximum temperature | 12 | cleaning motor |
+| 4 | flue gas probe disconnected | 13 | ash drawer full |
+| 5 | exhaust fan speed sensor | 14 | ash drawer missing |
+| 6 | exhaust fan fault | 15 | display timeout |
+| 7 | seismic | 16 | STG probe disconnected |
+| 8 | probe S1 disconnected | | |
 
 ### Commands
 
-The panel reads the module's registers 0-3, runs the command it finds in register 1, then writes
-register 1 back to 0.
+The panel reads the module's registers 0-3 and runs the command it finds in register 1. When the
+command changes its state, it writes registers 1-24 back, register 1 at 0.
 
 | Command | Register 1 | Seen |
 |---|---|---|
 | on | `0x5A00` | status 2 (start) at power 2 within 2 s |
 | off | `0xA500` | status 7 (wait time, schedule kept) within 3 s; nothing visible if already off |
 
-Register 0 was incremented with each command (`0x8001`, `0x8002`, …); whether the panel needs it
-is not known yet.
+- **A command that changes nothing stays in the mailbox.** After an off sent to a stove already
+  off, the panel wrote nothing back and register 1 kept `0xA500`. Whether the panel would run it
+  later, at the next start of its schedule, is not known: the module must clear it itself.
+- Register 0 was incremented with each command (`0x8001`, `0x8002`, …), as the official module
+  does; whether the panel needs it is not known.
+- An off keeps the schedule armed: the stove starts again at its next slot.
 
 ## Open questions
+
+The method and the next trials: [research.md](research.md).
 
 - How the module passes a power level, a fan level or a setpoint: the official module accepts them
   (HTTP registers 12, 13, 15), but the panel only reads registers 0-3.
 - Whether register 0 must change for a command to be taken.
-- What the panel does when the module stops answering.
+- What the panel does when the module stays silent for long.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
+- How to set the clock and the schedule.
 - The unknown board registers, and the alarms.
