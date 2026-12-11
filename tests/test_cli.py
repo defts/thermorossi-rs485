@@ -1,0 +1,146 @@
+import json
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fakes import FIXTURES, FakePort
+
+from thermorossi_rs485 import cli
+from thermorossi_rs485.capture import read_capture
+from thermorossi_rs485.modbus import read_request
+from thermorossi_rs485.module import Command
+from thermorossi_rs485.panel import Panel
+
+
+def test_decode_tells_the_story_and_the_last_state(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["decode", str(FIXTURES / "adoption.txt")]) == 0
+    out = capsys.readouterr().out
+    assert "status waiting_for_schedule" in out
+    assert "slave  66 write request 128-176" in out
+    assert "firmware: Nome Firmware xx 23-09-2020 PWB.v. 2000-00-00" in out
+    last = json.loads(out.split("last state:\n", 1)[1])
+    assert last["stove_clock"] == "Mon 12:00"
+
+
+def test_anonymise_writes_a_capture(tmp_path: Path) -> None:
+    out = tmp_path / "anonymous.txt"
+    assert cli.main(["anonymise", str(FIXTURES / "on-off.txt"), str(out)]) == 0
+    assert len(read_capture(out)) == len(read_capture(FIXTURES / "on-off.txt"))
+
+
+def test_capture_records_what_it_hears(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    poll = read_request(66, 0, 4)
+    port = FakePort([poll])
+    monkeypatch.setattr(cli, "open_port", lambda _device: port)
+    monkeypatch.setattr(cli, "STATS_EVERY", 0.0)
+    out = tmp_path / "capture.txt"
+    assert cli.main(["capture", str(out), "--port", "/dev/null", "--seconds", "0.05"]) == 0
+    assert [data for _, data in read_capture(out)] == [poll]
+    assert port.written == []
+
+
+def test_a_port_that_does_not_open_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(device: str) -> FakePort:
+        raise OSError(f"could not open port {device}")
+
+    monkeypatch.setattr(cli, "open_port", refuse)
+    assert cli.main(["capture", "/dev/null", "--port", "/dev/nothing"]) == 1
+
+
+class FakeClient:
+    """paho's client, as far as the bridge command uses it."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.on_connect: Callable[..., None] | None = None
+        self.on_message: Callable[..., None] | None = None
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        def record(*args: Any, **_kwargs: Any) -> Any:
+            self.calls.append((name, args))
+            return self
+
+        return record
+
+    def wait_for_publish(self, _timeout: float) -> None:
+        self.calls.append(("wait_for_publish", ()))
+
+    def is_connected(self) -> bool:
+        return True
+
+    def names(self) -> list[str]:
+        return [name for name, _ in self.calls]
+
+
+class Reason:
+    def __init__(self, *, failure: bool) -> None:
+        self.is_failure = failure
+
+
+class Message:
+    topic = "thermorossi/stove/stove/set"
+    payload = b"ON"
+    retain = 0
+
+
+def test_the_bridge_runs_until_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeClient()
+    stop = threading.Event()
+    stop.set()
+    monkeypatch.setattr(cli, "open_port", lambda _device: FakePort())
+    monkeypatch.setattr(cli, "_mqtt_client", lambda _topic: client)
+    monkeypatch.setattr(cli, "_stop_on_signals", lambda: stop)
+    assert cli.main(["bridge", "--mqtt", "mqtt://user:secret@broker:1884"]) == 0
+    assert ("username_pw_set", ("user", "secret")) in client.calls
+    assert ("connect_async", ("broker", 1884)) in client.calls
+    assert client.names()[-3:] == ["wait_for_publish", "disconnect", "loop_stop"]
+    assert client.on_connect is not None
+    assert client.on_message is not None
+    client.on_connect(client, None, None, Reason(failure=True), None)
+    assert "subscribe" not in client.names()
+    client.on_connect(client, None, None, Reason(failure=False), None)
+    assert "subscribe" in client.names()
+    client.on_message(client, None, Message())  # refused: no panel; must not raise
+
+
+@pytest.mark.parametrize("broker", [None, "http://broker", "mqtt://"])
+def test_the_bridge_needs_a_broker(monkeypatch: pytest.MonkeyPatch, broker: str | None) -> None:
+    monkeypatch.delenv("THERMOROSSI_MQTT", raising=False)
+    argv = ["bridge"] if broker is None else ["bridge", "--mqtt", broker]
+    assert cli.main(argv) == 2
+
+
+@pytest.mark.parametrize(("adopted", "code"), [(True, 0), (False, 1)])
+def test_simulate_says_whether_the_module_was_adopted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    adopted: bool,
+    code: int,
+) -> None:
+    def run(_port: object, *, seconds: float) -> Panel:
+        assert seconds == 60.0
+        panel = Panel()
+        panel.adopted = adopted
+        panel.commands = [Command.ON] if adopted else []
+        return panel
+
+    monkeypatch.setattr(cli, "open_port", lambda _device: FakePort())
+    monkeypatch.setattr(cli, "run_panel", run)
+    assert cli.main(["simulate", "--port", "/dev/null"]) == code
+    out = capsys.readouterr().out
+    assert ("commands obeyed: on" in out) == adopted
+
+
+def test_the_module_runs_as_a_program() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "thermorossi_rs485", "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.startswith("thermorossi-rs485 ")

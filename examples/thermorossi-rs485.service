@@ -1,0 +1,26 @@
+# The bridge as a systemd service.
+#
+# Put its settings in /etc/thermorossi-rs485.env, readable by root only:
+#   THERMOROSSI_MQTT=mqtt://user:password@broker:1883
+#   THERMOROSSI_PORT=/dev/serial/by-id/usb-...
+# set ExecStart to where the command is installed (`command -v thermorossi-rs485`), then:
+#   systemctl enable --now thermorossi-rs485
+#
+# It does not wait for the network: after a power cut, the panel looks for the module only during
+# its first 27 seconds, and the bridge reaches the broker on its own once the network is up.
+
+[Unit]
+Description=Thermorossi stove bridge (RS-485 to MQTT)
+# Never give up restarting: an adapter missing for a while must not stop it for good.
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/thermorossi-rs485.env
+ExecStart=/usr/local/bin/thermorossi-rs485 bridge
+Restart=always
+RestartSec=1
+DynamicUser=yes
+SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target

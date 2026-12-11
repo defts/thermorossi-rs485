@@ -1,0 +1,111 @@
+# Hardware
+
+What it takes to plug into the stove, two ways: a Linux computer with a USB adapter (tried), or an
+ESP32 with ESPHome (built, not yet tried on a stove).
+
+```mermaid
+flowchart LR
+  S["Stove's RJ45<br>pins 2, 4, 5"] --- T["RS-485 adapter"]
+  T --- L["Linux computer<br>thermorossi-rs485 bridge"]
+  T --- E["or ESP32<br>ESPHome"]
+```
+
+## On the stove's side
+
+The RJ45 port at the back of the stove, in T568B colours (full table in
+[protocol.md](protocol.md#physical-layer)):
+
+| Stove pin | Colour | To the adapter |
+|---|---|---|
+| 5 | white-blue | A (+) |
+| 4 | blue | B (−) |
+| 2 | orange | GND |
+| 1 | white-orange | **nothing**: the stove's +8 V, insulate it |
+
+- **An RJ45 breakout with screw terminals** beats a cut patch cable: nothing to cut, and no bare
+  cable end that someone could one day plug into a network switch.
+- **Never into a network port**: pins 1-2 carry the stove's supply.
+- **Wire it with the stove off and cold.** Never cut the stove's power while it burns or shuts
+  down: the exhaust fan must keep running.
+- No terminator: the stove biases the bus, and a short cable needs none. An adapter with its own
+  bias resistors works; one with a 120 Ω terminator has not been tried: if a capture drops bytes,
+  take the terminator off.
+
+### Check before anything else
+
+Listen first: it sends nothing. With a computer and a USB adapter:
+
+```sh
+thermorossi-rs485 capture --seconds 30 capture.txt
+thermorossi-rs485 decode capture.txt
+```
+
+The capture should hold frames to and from slave 55 every half second, and drop no bytes. A
+stove that shows something else: please open an issue with the capture, anonymised first
+(`thermorossi-rs485 anonymise capture.txt shared.txt`: it replaces the times, the stove's clock and
+its schedule).
+
+## A Linux computer
+
+| Part | Notes |
+|---|---|
+| Raspberry Pi, or any Linux computer within cable reach | |
+| USB to RS-485 adapter, automatic direction control | a CP2102 adapter in RS-485 mode is the one tried |
+| RJ45 breakout, or a patch cable | |
+
+```sh
+uv tool install git+https://github.com/defts/thermorossi-rs485
+export THERMOROSSI_MQTT=mqtt://user:password@broker:1883  # kept out of the command line
+thermorossi-rs485 bridge --port /dev/serial/by-id/usb-…
+```
+
+As a service: [examples/thermorossi-rs485.service](../examples/thermorossi-rs485.service). Give
+the port by its `/dev/serial/by-id/` name: `/dev/ttyUSB0` can change at the next boot.
+
+**After a power cut** the panel looks for the module only during the 27 s after it powers on. The
+bridge must be answering by then, which a Raspberry Pi booting from the same power cut may not
+manage. Until this is measured ([research.md](research.md)), a stove that came back without its
+module needs its main switch turned off and on again, once it is cold: Home Assistant's
+`panel_link` tells.
+
+## An ESP32
+
+| Part | Notes |
+|---|---|
+| ESP32 board supported by ESPHome | |
+| 3.3 V RS-485 transceiver board | automatic direction control, or a DE/RE pin driven by the ESP32 |
+| 5 V USB power supply | the stove's own supply is not used yet |
+| RJ45 breakout | |
+
+| ESP32 | Transceiver | Stove |
+|---|---|---|
+| TX pin | DI (or TXD) | |
+| RX pin | RO (or RXD) | |
+| a GPIO, only without automatic direction | DE and RE together | |
+| 3V3 | VCC | |
+| GND | GND | pin 2 |
+| | A | pin 5 |
+| | B | pin 4 |
+
+The pins and the firmware: [esphome.md](esphome.md).
+
+An ESP32 starts in a second: powered from the stove itself, it would always be there for the
+panel's 27 seconds, as the official module is. That needs to know first how much current pin 1
+gives ([research.md](research.md)).
+
+### Try it on the bench first
+
+A computer with a USB adapter can play the stove's panel: wire its A, B and GND to the ESP32's
+transceiver, and nothing else, then
+
+```sh
+thermorossi-rs485 simulate --port /dev/ttyUSB0 --seconds 120
+```
+
+The simulated panel adopts the module, writes its state into it, and obeys on and off: turn the
+switch on and off from Home Assistant meanwhile. It ends with what it saw:
+`module adopted; commands obeyed: on, off`. There is no board on the bench: `phase` and the other
+board values stay unknown.
+
+**Never on a stove**: the simulator would be a second master on the panel's bus. It listens for a
+second first and gives up if anything talks.
