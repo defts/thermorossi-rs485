@@ -66,23 +66,21 @@ The ESPHome integration finds the device. Its entities are those of
 | `status`, `phase`: enum sensors | text sensors: ESPHome has no enum sensor |
 | `stove_clock`: sensor | text sensor |
 | `alarm`'s attributes `alarms`, `alarm_code` | text sensor `alarms`: the names, comma-separated, or `none` |
-| `schedule`'s attribute `week` | text sensor `week`, below |
-| `stove` switch: unknown once the panel stops polling | keeps its last state: an ESPHome switch cannot go back to unknown |
+| `stove` and `schedule` switches: unknown once the panel stops polling | keep their last state: an ESPHome switch cannot go back to unknown |
+| days: empty until the panel sends its schedule | unknown until then |
 
-`week` reads `Mon-Fri 06:30-09:00 17:30-22:00; Sat 08:00-23:00`: days in a row with the same slots
-together, days without a slot left out, `none` for an empty schedule. Home Assistant takes no state
-longer than 255 characters: a longer one is cut.
-
-The `stove` switch and the `power_level` and `fan_level` numbers follow the
+The switches, the `power_level` and `fan_level` numbers and the days follow the
 [command rules](home-assistant.md#commands).
 
 ## Logs
 
-- `Turning the stove on refused: …`, `Setting the power level to 3 refused: …`: a command the
-  [command rules](home-assistant.md#commands) refuse; the switch or the number stays where the
-  stove's state puts it.
-- `Module: …`: what becomes of a command (`power level 3 in the mailbox`, taken by the panel,
-  cleared), `asking the panel for its schedule`, and
+- `Turning the stove on refused: …`, `Setting the power level to 3 refused: …`,
+  `Turning the schedule off refused: …`, `monday's slots '…' refused: …`: a command the
+  [command rules](home-assistant.md#commands) refuse; the entity stays where the stove's state
+  puts it.
+- `Module: …`: what becomes of a command (`power level 3 in the mailbox`,
+  `schedule off in the mailbox`, `monday's slots in the mailbox`, taken by the panel, cleared),
+  `asking the panel for its schedule`, and
   `the panel is back after … s: the module starts afresh`.
 - `Too late to answer …`: the ESP32 read a request only once the next frame had started, and stayed
   silent rather than talk over the bus ([timing](protocol.md#timing)). Now and then is harmless:

@@ -24,7 +24,7 @@ from .link import Link, open_port
 from .modbus import Frame, Kind
 from .module import Module
 from .panel import run_panel
-from .stove import MODULE, Stove
+from .stove import DAY_NAMES, MODULE, Stove, day_text
 
 if TYPE_CHECKING:
     import paho.mqtt.client as mqtt
@@ -276,8 +276,15 @@ def _simulate(args: argparse.Namespace) -> int:
     panel = run_panel(open_port(args.port), seconds=args.seconds)
     commands = ", ".join(c.name.lower() for c in panel.commands) or "none"
     levels = f"power level {panel.power_level}, fan level {panel.fan_level}"
+    days = []
+    for d, name in enumerate(DAY_NAMES):
+        slots = panel.schedule[6 * d : 6 * d + 6]
+        text = day_text(list(zip(slots[::2], slots[1::2], strict=True)))
+        if text:
+            days.append(f"{name} {text}")
+    schedule = f"schedule {'on' if panel.schedule_on else 'off'}: {', '.join(days) or 'no slot'}"
     adopted = "adopted" if panel.adopted else "NOT adopted"
-    print(f"module {adopted}; commands obeyed: {commands}; {levels}")
+    print(f"module {adopted}; commands obeyed: {commands}; {levels}; {schedule}")
     return 0 if panel.adopted else 1
 
 

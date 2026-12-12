@@ -7,6 +7,7 @@ from thermorossi_rs485.module import (
     ASK_AFTER,
     ASK_AGAIN,
     COMMAND_TTL,
+    SCHEDULE_COMMAND,
     SETTINGS_COMMAND,
     Command,
     Module,
@@ -129,12 +130,34 @@ def test_after_a_long_silence_the_module_starts_afresh() -> None:
     assert answer == FRESH_ANSWER
 
 
-def panel_sends_its_settings(module: Module, now: float) -> None:
-    """The panel's state, registers 1-24, as it writes it: power 2, fan 1, setpoint 22 °C."""
+def panel_sends_its_settings(module: Module, now: float, *, burning: bool = True) -> None:
+    """The panel's state, registers 1-24, as it writes it: burning at power 2, or off; fan 1,
+    setpoint 22 °C, the schedule on."""
     registers = [0] * 24
-    registers[3 - 1], registers[6 - 1], registers[7 - 1] = 0x2000, 3, 129
-    registers[12 - 1], registers[13 - 1], registers[15 - 1] = 2, 1, 160
+    registers[3 - 1], registers[6 - 1], registers[7 - 1] = 0x2000, 3 if burning else 7, 129
+    registers[12 - 1], registers[13 - 1], registers[15 - 1] = 2 if burning else 0, 1, 160
+    if not burning:
+        registers[7 - 1] = 1
     panel_writes(module, 1, registers, now)
+
+
+# A week of slots, 06:30-09:00 and 17:30-22:00 every day, as the panel writes it.
+WEEK = [6 << 8 | 30, 9 << 8, 17 << 8 | 30, 22 << 8, 0, 0] * 7
+
+
+def panel_sends_everything(module: Module, now: float) -> None:
+    registers = [0] * 66
+    registers[0], registers[3], registers[6], registers[7] = 0x8000, 0x2000, 7, 1
+    registers[13], registers[15] = 1, 160
+    registers[24:66] = WEEK
+    panel_writes(module, 0, registers, now)
+
+
+def schedule_read(module: Module, now: float) -> list[int]:
+    """Registers 24-65, as the panel reads them after the schedule command."""
+    answer = module.answer(frame(read_request(66, 24, 42)), now)
+    assert answer is not None
+    return [int.from_bytes(answer[3 + 2 * i : 5 + 2 * i], "big") for i in range(42)]
 
 
 def settings_read(module: Module, now: float) -> list[int]:
@@ -256,3 +279,106 @@ def test_the_module_asks_again_if_the_panel_did_not_answer() -> None:
     for second in range(int(ASK_AFTER) + 1, int(ASK_AFTER + ASK_AGAIN)):
         assert mailbox(module, second)[0] == 0x8001
     assert mailbox(module, ASK_AFTER + ASK_AGAIN)[0] == 0x0000
+
+
+def test_a_day_goes_with_the_panel_s_own_other_days() -> None:
+    module = Module()
+    panel_sends_everything(module, 0.0)
+    tuesday = [6 << 8, 9 << 8, 0, 0, 0, 0]
+    assert module.set_day(1, tuesday) is None
+    assert mailbox(module, 0.1)[1] == SCHEDULE_COMMAND
+    week = schedule_read(module, 0.2)
+    assert week[6:12] == tuesday
+    assert week[:6] == WEEK[:6]
+    assert week[12:] == WEEK[12:]
+
+
+def test_days_waiting_together_go_together() -> None:
+    module = Module()
+    panel_sends_everything(module, 0.0)
+    module.set_day(5, [8 << 8, 23 << 8, 0, 0, 0, 0])
+    module.set_day(6, [0] * 6)
+    week = schedule_read(module, 0.1)
+    assert week[30:36] == [8 << 8, 23 << 8, 0, 0, 0, 0]
+    assert week[36:42] == [0] * 6
+
+
+def test_once_the_panel_read_the_week_the_module_asks_for_it_back() -> None:
+    module = Module()
+    panel_sends_everything(module, 0.0)
+    module.set_day(0, [0] * 6)
+    mailbox(module, 0.1)
+    schedule_read(module, 0.2)
+    panel_sends_its_settings(module, 0.3, burning=False)  # register 1 at 0: taken
+    assert mailbox(module, 0.4) == (0x0000, 0)
+
+
+def test_no_day_until_the_panel_sent_the_week_it_took() -> None:
+    module = Module()
+    panel_sends_everything(module, 0.0)
+    module.set_day(0, [0] * 6)
+    schedule_read(module, 0.1)
+    panel_sends_its_settings(module, 0.2, burning=False)
+    # Registers 25-29 still hold Monday's old slots: sent now, they would come back.
+    assert module.set_day(1, [0] * 6) is not None
+    panel_sends_everything(module, 0.5)
+    assert module.set_day(1, [0] * 6) is None
+
+
+def test_no_day_before_the_panel_sent_its_schedule() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0)
+    assert module.set_day(0, [0] * 6) is not None
+    assert mailbox(module, 0.1)[1] == 0
+
+
+def test_the_schedule_is_turned_off_in_the_flags() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0)  # burning: flags 129
+    assert module.switch_schedule(on=False) is None
+    assert mailbox(module, 0.1)[1] == SETTINGS_COMMAND
+    assert settings_read(module, 0.2)[0] == 128
+
+
+def test_off_the_panel_gets_back_the_power_level_it_last_burnt_at() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0)
+    panel_sends_its_settings(module, 1.0, burning=False)
+    assert module.switch_schedule(on=False) is None
+    read = settings_read(module, 1.1)
+    assert (read[0], read[12 - 7]) == (0, 2)
+
+
+def test_off_the_schedule_waits_for_a_power_level_seen_burning() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0, burning=False)
+    assert module.switch_schedule(on=False) is not None
+    assert mailbox(module, 0.1)[1] == 0
+
+
+def test_a_day_and_a_setting_do_not_mix() -> None:
+    module = Module()
+    panel_sends_everything(module, 0.0)
+    panel_sends_its_settings(module, 0.0)
+    module.set_day(0, [0] * 6)
+    assert module.change(Setting.FAN_LEVEL, 2) is not None
+    assert module.switch_schedule(on=True) is not None
+    module.send(Command.OFF)
+    assert module.set_day(0, [0] * 6) is not None
+
+
+def test_the_last_schedule_switch_before_the_panel_reads_wins() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0)  # burning: flags 129
+    module.switch_schedule(on=False)
+    module.switch_schedule(on=True)
+    assert settings_read(module, 0.1)[0] == 129
+
+
+def test_a_level_and_the_schedule_switch_go_together() -> None:
+    module = Module()
+    panel_sends_its_settings(module, 0.0)
+    module.change(Setting.POWER_LEVEL, 3)
+    module.switch_schedule(on=False)
+    read = settings_read(module, 0.1)
+    assert (read[0], read[12 - 7]) == (128, 3)

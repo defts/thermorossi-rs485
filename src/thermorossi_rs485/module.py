@@ -19,12 +19,12 @@ from .modbus import (
     read_response,
     write_response,
 )
-from .stove import FAN, LINK_TIMEOUT, MODULE, POWER, SCHEDULE, StoveState
+from .stove import DAYS, FAN, FLAGS, LINK_TIMEOUT, MODULE, POWER, SCHEDULE, StoveState
 
 log = logging.getLogger(__name__)
 
 REGISTERS = 256
-COUNTER, MAILBOX, FLAGS = 0, 1, 3
+COUNTER, MAILBOX, MODEL = 0, 1, 3
 COUNTER_BASE = 0x8000
 # What a fresh official module answers: enough for the panel to adopt it.
 FRESH_FLAGS = 0x2006
@@ -35,9 +35,12 @@ COMMAND_TTL = 5.0
 ASK_AFTER = 5.0
 ASK_AGAIN = 60.0
 
-# The command that makes the panel read registers 7-15 and take the settings in them.
-SETTINGS_COMMAND = 0x0001
+# The commands that make the panel read the module's registers and take what is in them: the
+# settings (the flags, the power and fan levels, the setpoint), and the schedule.
+SETTINGS_COMMAND, SCHEDULE_COMMAND = 0x0001, 0x0002
 SETTINGS = range(7, 16)
+READS = {SETTINGS_COMMAND: SETTINGS, SCHEDULE_COMMAND: SCHEDULE}
+SCHEDULE_ON = 1  # bit 0 of the flags
 
 
 class Command(Enum):
@@ -89,22 +92,33 @@ def setting_refusal(setting: Setting, value: int, state: StoveState) -> str | No
     if state.power_level is None:
         return "the stove's power level is not known yet"
     if state.power_level == 0:
-        return "the stove is off: the panel would get power level 0 back"
+        return "the stove is off: what the panel does with a level then is not known"
     if not setting.lowest <= value <= setting.highest:
         return f"{value} is not within {setting.lowest}-{setting.highest}"
     return None
 
 
+def schedule_refusal(state: StoveState) -> str | None:
+    """Why the schedule must not be changed, or turned on or off, in `state`; None when it can
+    be."""
+    if state.panel_link != "ON":
+        return "the panel does not poll the module"
+    return None
+
+
 class Module:
-    """Slave 66. `answer` is called by the bus for every frame; `send` and `change` by whoever
-    commands. Safe to share between threads."""
+    """Slave 66. `answer` is called by the bus for every frame; `send`, `change`,
+    `switch_schedule` and `set_day` by whoever commands. Safe to share between threads."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._registers = [0] * REGISTERS
         self._known: set[int] = set()
-        self._settings: dict[int, int] = {}
-        self._settings_read = False
+        # What the module answers in place of the panel's own registers, while the command that
+        # makes the panel read them waits; and whether the panel has read them.
+        self._pending: dict[int, int] = {}
+        self._pending_read = False
+        self._power: int | None = None  # the power level the panel last said, the stove burning
         self._delivered: float | None = None
         self._last_heard: float | None = None
         self._first_heard: float | None = None
@@ -115,10 +129,11 @@ class Module:
         """As fresh as at power-on: what the panel adopts, and an empty mailbox."""
         self._registers = [0] * REGISTERS
         self._registers[COUNTER] = COUNTER_BASE
-        self._registers[FLAGS] = FRESH_FLAGS
+        self._registers[MODEL] = FRESH_FLAGS
         self._known = set()
-        self._settings = {}
-        self._settings_read = False
+        self._pending = {}
+        self._pending_read = False
+        self._power = None
         self._delivered = None
         self._first_heard = None
         self._asked = None
@@ -126,32 +141,73 @@ class Module:
     def send(self, command: Command) -> None:
         """Put `command` in the mailbox, in place of one still waiting."""
         with self._lock:
-            self._settings = {}
+            self._pending = {}
             self._post(command.value)
         log.info("command %s in the mailbox", command.name.lower())
 
     def change(self, setting: Setting, value: int) -> str | None:
-        """Ask the panel to take `value` for `setting`, with any other change still waiting.
+        """Ask the panel to take `value` for `setting`, with any other setting still waiting.
         Returns why the module did not, None when it did."""
         with self._lock:
-            if not self._known.issuperset(SETTINGS):
-                # The panel reads all of registers 7-15: it must get its own back but for the
-                # one that changes.
-                return "the panel has not sent its settings yet"
+            reason = self._post_settings({setting.register: value})
+        if reason is None:
+            log.info("%s %d in the mailbox", setting.label, value)
+        return reason
+
+    def switch_schedule(self, *, on: bool) -> str | None:
+        """Ask the panel to turn its weekly schedule on or off. Returns why the module did not,
+        None when it did."""
+        with self._lock:
+            flags = self._registers[FLAGS]
+            if self._registers[MAILBOX] == SETTINGS_COMMAND:
+                flags = self._pending.get(FLAGS, flags)
+            flags = flags | SCHEDULE_ON if on else flags & ~SCHEDULE_ON
+            reason = self._post_settings({FLAGS: flags})
+        if reason is None:
+            log.info("schedule %s in the mailbox", "on" if on else "off")
+        return reason
+
+    def _post_settings(self, changes: dict[int, int]) -> str | None:
+        """With the lock held."""
+        if not self._known.issuperset(SETTINGS):
+            # The panel reads all of registers 7-15: it must get its own back but for the ones
+            # that change.
+            return "the panel has not sent its settings yet"
+        mailbox = self._registers[MAILBOX]
+        if mailbox not in (0, SETTINGS_COMMAND):
+            return "another command still waits for the panel"
+        pending = {**(self._pending if mailbox == SETTINGS_COMMAND else {}), **changes}
+        if not self._registers[POWER] and POWER not in pending:
+            # Off, the panel says power 0: it gets back the level it last burnt at.
+            if self._power is None:
+                return "the panel's power level is not known yet: it tells it once the stove burns"
+            pending[POWER] = self._power
+        self._pending = pending
+        self._post(SETTINGS_COMMAND)
+        return None
+
+    def set_day(self, day: int, registers: list[int]) -> str | None:
+        """Ask the panel to take `registers`, the 6 of a schedule day (0: Monday), with any other
+        day still waiting. Returns why the module did not, None when it did."""
+        with self._lock:
+            if not self._known.issuperset(SCHEDULE):
+                # The panel reads the whole week: it must get its own days back.
+                return "the panel has not sent its schedule yet"
             mailbox = self._registers[MAILBOX]
-            if mailbox not in (0, SETTINGS_COMMAND):
-                return "on or off still waits for the panel"
-            waiting = mailbox == SETTINGS_COMMAND
-            self._settings = {**(self._settings if waiting else {}), setting.register: value}
-            self._post(SETTINGS_COMMAND)
-        log.info("%s %d in the mailbox", setting.label, value)
+            if mailbox not in (0, SCHEDULE_COMMAND):
+                return "another command still waits for the panel"
+            base = SCHEDULE.start + 6 * day
+            changes = dict(zip(range(base, base + 6), registers, strict=True))
+            self._pending = {**(self._pending if mailbox == SCHEDULE_COMMAND else {}), **changes}
+            self._post(SCHEDULE_COMMAND)
+        log.info("%s's slots in the mailbox", DAYS[day])
         return None
 
     def _post(self, command: int) -> None:
         counter = self._registers[COUNTER]
         self._registers[COUNTER] = COUNTER_BASE | ((counter + 1) & 0x7FFF)
         self._registers[MAILBOX] = command
-        self._settings_read = False
+        self._pending_read = False
         self._delivered = None
 
     def answer(self, frame: Frame, now: float) -> bytes | None:
@@ -198,10 +254,18 @@ class Module:
 
     def _read(self, start: int, count: int, now: float) -> bytes:
         values = [self._registers[r] if r < REGISTERS else 0 for r in range(start, start + count)]
-        if self._settings and start <= SETTINGS.start and SETTINGS.stop <= start + count:
-            for register, value in self._settings.items():
+        mailbox = self._registers[MAILBOX]
+        needed = READS.get(mailbox)
+        if self._pending and needed and start <= needed.start and needed.stop <= start + count:
+            for register, value in self._pending.items():
                 values[register - start] = value
-            self._settings_read = True
+            self._pending_read = True
+            if mailbox == SCHEDULE_COMMAND:
+                # The panel has another schedule now, and writes it only when asked: the module
+                # asks, and does not know it until it comes.
+                self._known -= set(SCHEDULE)
+                self._registers[COUNTER] = 0
+                self._asked = now
         if start <= MAILBOX < start + count and values[MAILBOX - start] and self._delivered is None:
             self._delivered = now
         return read_response(MODULE, values)
@@ -211,16 +275,18 @@ class Module:
             if register == MAILBOX:
                 # Only a 0 after the panel read the command means something: it took it. The
                 # panel also pushes register 1 with its state, which must not wipe a command;
-                # nor settings it has not read yet.
+                # nor registers it has not read yet.
                 if value == 0 and self._delivered is not None and self._taken():
                     log.info("command taken by the panel")
                     self._clear()
             elif register < REGISTERS:
                 self._registers[register] = value
                 self._known.add(register)
+                if register == POWER and value:
+                    self._power = value
 
     def _taken(self) -> bool:
-        return self._registers[MAILBOX] != SETTINGS_COMMAND or self._settings_read
+        return self._registers[MAILBOX] not in READS or self._pending_read
 
     def _expire(self, now: float) -> None:
         if (
@@ -233,6 +299,6 @@ class Module:
 
     def _clear(self) -> None:
         self._registers[MAILBOX] = 0
-        self._settings = {}
-        self._settings_read = False
+        self._pending = {}
+        self._pending_read = False
         self._delivered = None

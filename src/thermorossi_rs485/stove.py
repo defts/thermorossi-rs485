@@ -7,9 +7,11 @@ mean. The register map is in docs/protocol.md.
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from itertools import pairwise
 from typing import Any
 
 from .modbus import Frame, Kind
@@ -75,6 +77,8 @@ ALARMS = [
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SLOTS_A_DAY = 3
+HOURS, MINUTES = 24, 60
 WEEK_MINUTES = 7 * 1440
 
 # Module registers (written by the panel).
@@ -104,7 +108,14 @@ class StoveState:
     alarm_code: int | None = None
     pellets_low: str | None = None
     schedule: str | None = None
-    week: dict[str, list[list[str]]] | None = None
+    # Each day's slots, `06:30-09:00 17:30-22:00`, empty for none.
+    monday: str | None = None
+    tuesday: str | None = None
+    wednesday: str | None = None
+    thursday: str | None = None
+    friday: str | None = None
+    saturday: str | None = None
+    sunday: str | None = None
     panel_link: str = "OFF"
     stove_clock: str | None = None
     clock_offset: int | None = None
@@ -209,7 +220,7 @@ def decode(
         alarm_code=alarm_code,
         pellets_low=None if PELLETS not in module else _on(module[PELLETS] != 0),
         schedule=None if FLAGS not in module else _on(bool(module[FLAGS] & 1)),
-        week=_week(module),
+        **_days(module),
         panel_link=_on(linked),
         stove_clock=None if clock is None else _clock_text(clock),
         clock_offset=None if clock is None or local_time is None else _offset(clock, local_time),
@@ -271,20 +282,59 @@ def _offset(clock: int, local_time: datetime) -> int:
     return (clock - local + WEEK_MINUTES // 2) % WEEK_MINUTES - WEEK_MINUTES // 2
 
 
-def _week(module: dict[int, int]) -> dict[str, list[list[str]]] | None:
-    """The slots in use of each day, once the panel has sent the whole schedule."""
+Slot = tuple[int, int]  # on and off, each hour << 8 | minute
+
+
+def _days(module: dict[int, int]) -> dict[str, str | None]:
+    """Each day's slots as text, once the panel has sent the whole schedule."""
     if any(r not in module for r in SCHEDULE):
-        return None
-    week = {}
+        return dict.fromkeys(DAYS)
+    days: dict[str, str | None] = {}
     for d, day in enumerate(DAYS):
         base = SCHEDULE.start + 6 * d
-        slots = []
-        for s in range(3):
-            on, off = module[base + 2 * s], module[base + 2 * s + 1]
-            if on != off:
-                slots.append([_time(on), _time(off)])
-        week[day] = slots
-    return week
+        slots = [(module[base + 2 * s], module[base + 2 * s + 1]) for s in range(SLOTS_A_DAY)]
+        days[day] = day_text(slots)
+    return days
+
+
+def day_text(slots: list[Slot]) -> str:
+    """`06:30-09:00 17:30-22:00`: the slots in use (on and off differ), empty for none."""
+    return " ".join(f"{_time(on)}-{_time(off)}" for on, off in slots if on != off)
+
+
+def parse_day(text: str) -> list[int]:
+    """A day's 6 schedule registers for slots written as `day_text` writes them. Raises
+    ValueError with what is wrong."""
+    slots = [_slot(word) for word in text.split()]
+    if len(slots) > SLOTS_A_DAY:
+        raise ValueError(f"{SLOTS_A_DAY} slots a day at most")
+    for before, after in pairwise(slots):
+        if after[0] < before[1]:
+            raise ValueError("slots must follow each other")
+    registers = [0] * 2 * SLOTS_A_DAY
+    for s, (on, off) in enumerate(slots):
+        registers[2 * s : 2 * s + 2] = [on, off]
+    return registers
+
+
+def _slot(word: str) -> Slot:
+    on, sep, off = word.partition("-")
+    start, end = _parse_time(on), _parse_time(off)
+    if not sep or start is None or end is None:
+        raise ValueError(f"{word}: a slot is written 06:30-09:00")
+    if end <= start:
+        raise ValueError(f"{word}: a slot ends after it starts")
+    return start, end
+
+
+def _parse_time(text: str) -> int | None:
+    match = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", text)
+    if match is None:
+        return None
+    hour, minute = int(match[1]), int(match[2])
+    if hour >= HOURS or minute >= MINUTES:
+        return None
+    return hour << 8 | minute
 
 
 def _time(value: int) -> str:

@@ -1,9 +1,10 @@
 """A stand-in for the stove's panel, to try a module on the bench, without a stove.
 
 It polls the module at address 66 as the real panel does (docs/protocol.md); once it has adopted
-it, it writes its state into it, obeys on and off, and takes the power and fan levels the module
-gives. It only talks to address 66, and only on a silent bus: it gives up if it hears anything
-before its first poll, a real panel for one.
+it, it writes its state into it, obeys on and off, takes the power and fan levels, the schedule
+and the schedule's switch the module gives, and writes everything again when the module asks. It
+only talks to address 66, and only on a silent bus: it gives up if it hears anything before its
+first poll, a real panel for one.
 """
 
 from __future__ import annotations
@@ -27,9 +28,11 @@ FIRMWARE = "Panel simulator"
 BOARD_VERSION = "no board"
 
 # From docs/protocol.md, not from the module: the simulator checks the module against them.
-OFF, STARTING = 7, 2  # statuses
-SETTINGS_COMMAND = 0x0001
+OFF, STARTING, OFF_UNSCHEDULED = 7, 2, 1  # statuses
+SETTINGS_COMMAND, SCHEDULE_COMMAND = 0x0001, 0x0002
 SETTINGS_START, SETTINGS_COUNT = 7, 9  # the registers the panel then reads
+SCHEDULE_START, SCHEDULE_COUNT = 24, 42
+FLAGS, SCHEDULE_ON = 7, 1
 POWER_LEVELS, FAN_LEVELS = range(1, 6), range(1, 7)
 
 
@@ -44,6 +47,8 @@ class Panel:
         self.status = OFF
         self.power_level = 2  # the level it burns at once on
         self.fan_level = 1
+        self.schedule_on = True
+        self.schedule = [0] * SCHEDULE_COUNT
         self.flue_gas = 30
         self.clock = 12 * 64  # Monday 12:00
         self.adopted = False
@@ -57,13 +62,16 @@ class Panel:
         answer)."""
         if answer is None or answer.kind is not Kind.READ_RESPONSE or len(answer.values) < 4:
             return []
-        if not self.adopted:
+        if not self.adopted or not answer.values[0] & 0x8000:
+            if not self.adopted:
+                log.info("module adopted")
             self.adopted = True
-            log.info("module adopted")
             return [self._firmware(), write_request(MODULE, 0, self._state(66))]
         mailbox = answer.values[1]
         if mailbox == SETTINGS_COMMAND:
             return [self.settings_request()]
+        if mailbox == SCHEDULE_COMMAND:
+            return [self.schedule_request()]
         return self._run(mailbox)
 
     def _run(self, mailbox: int) -> list[bytes]:
@@ -85,18 +93,31 @@ class Panel:
     def settings_request(self) -> bytes:
         return read_request(MODULE, SETTINGS_START, SETTINGS_COUNT)
 
+    def schedule_request(self) -> bytes:
+        return read_request(MODULE, SCHEDULE_START, SCHEDULE_COUNT)
+
     def on_reply(self, request: bytes, reply: Frame | None) -> list[bytes]:
         """What the panel writes after the module answered `reply` to `request`."""
-        if request != self.settings_request() or reply is None:
+        if reply is None or reply.kind is not Kind.READ_RESPONSE:
             return []
-        if reply.kind is not Kind.READ_RESPONSE or len(reply.values) != SETTINGS_COUNT:
+        if request == self.schedule_request() and len(reply.values) == SCHEDULE_COUNT:
+            self.schedule = list(reply.values)
+            log.info("schedule taken")
+            return [self._state_write()]
+        if request != self.settings_request() or len(reply.values) != SETTINGS_COUNT:
             return []
+        self.schedule_on = bool(reply.values[FLAGS - SETTINGS_START] & SCHEDULE_ON)
         power, fan = (reply.values[r - SETTINGS_START] for r in (POWER, FAN))
         if power in POWER_LEVELS:
             self.power_level = power
         if fan in FAN_LEVELS:
             self.fan_level = fan
-        log.info("power level %d, fan level %d", self.power_level, self.fan_level)
+        log.info(
+            "power level %d, fan level %d, schedule %s",
+            self.power_level,
+            self.fan_level,
+            "on" if self.schedule_on else "off",
+        )
         return [self._state_write()]
 
     def _state_write(self) -> bytes:
@@ -107,14 +128,17 @@ class Panel:
         registers = [0] * 66
         registers[0] = 0x8000
         registers[3] = 0x2000
-        registers[6] = self.status
-        registers[7] = 1
+        registers[6] = (
+            OFF_UNSCHEDULED if self.status == OFF and not self.schedule_on else self.status
+        )
+        registers[FLAGS] = SCHEDULE_ON if self.schedule_on else 0
         registers[POWER] = 0 if self.status == OFF else self.power_level
         registers[FAN] = self.fan_level
         registers[15] = 160
         registers[17:21] = [99] * 4
         registers[21] = self.flue_gas
         registers[22] = self.clock
+        registers[SCHEDULE_START:] = self.schedule
         return registers[:count]
 
     def _firmware(self) -> bytes:

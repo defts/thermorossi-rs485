@@ -122,3 +122,39 @@ def test_a_level_out_of_range_is_not_taken() -> None:
     _, reply = FrameParser().feed(request + read_response(66, [1, 0, 0, 0, 0, 0, 9, 0, 160]))
     assert len(panel.on_reply(request, reply)) == 1
     assert (panel.power_level, panel.fan_level) == (2, 1)
+
+
+def test_the_simulated_panel_takes_a_day() -> None:
+    clock, stove, module = Clock(), Stove(), Module()
+    start = clock()
+    sent: list[str] = []
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if not sent and clock() > start + 2:
+            assert module.set_day(2, [7 << 8, 9 << 8, 0, 0, 0, 0]) is None
+            sent.append("wednesday")
+
+    panel = run_panel(wired(module, stove, clock), seconds=2 + 4 * CYCLE, clock=clock, sleep=sleep)
+    assert panel.schedule[12:14] == [7 << 8, 9 << 8]
+    # The module asked the panel for its schedule back: the state shows what the panel took.
+    assert stove.state(clock()).wednesday == "07:00-09:00"
+
+
+def test_the_simulated_panel_writes_everything_when_asked() -> None:
+    panel = Panel()
+    panel.on_answer(_answer(0))
+    (frame,) = FrameParser().feed(read_response(66, [0x0000, 0, 0, 0x2000]))
+    frames = panel.on_answer(frame)
+    assert len(frames) == 2  # firmware, then the whole state
+
+
+def test_the_simulated_panel_turns_its_schedule_off() -> None:
+    panel = Panel()
+    panel.on_answer(_answer(0))
+    (request,) = panel.on_answer(_answer(SETTINGS_COMMAND))
+    _, reply = FrameParser().feed(request + read_response(66, [0, 0, 0, 0, 0, 2, 1, 0, 160]))
+    (write,) = panel.on_reply(request, reply)
+    (written,) = FrameParser().feed(write)
+    assert not panel.schedule_on
+    assert written.registers()[6] == 1  # off, without a schedule

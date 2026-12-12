@@ -1,5 +1,6 @@
 #include "stove.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -40,7 +41,7 @@ const char *const DAY_NAMES[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
 constexpr int WEEK_MINUTES = 7 * 1440;
 
 // Module registers (written by the panel).
-constexpr int STATUS = 6, FLAGS = 7, ALARMS_LOW = 8, ALARMS_HIGH = 9, PELLETS = 10;
+constexpr int STATUS = 6, ALARMS_LOW = 8, ALARMS_HIGH = 9, PELLETS = 10;
 constexpr int SETPOINT = 15, FLUE_GAS = 21, CLOCK = 22;
 // Board registers (read from it, or written by the panel).
 constexpr int AUGER = 2, EXHAUST_FAN = 5, BOARD_TEMPERATURE = 10, PHASE = 35;
@@ -244,24 +245,65 @@ std::string alarms_text(const std::vector<std::string> &alarms) {
   return text;
 }
 
-std::string week_text(const Week &week) {
+std::string day_text(const std::vector<Slot> &slots) {
   std::string text;
-  for (size_t day = 0; day < week.size();) {
-    size_t end = day + 1;
-    while (end < week.size() && week[end] == week[day])
-      end++;
-    if (!week[day].empty()) {
-      if (!text.empty())
-        text += "; ";
-      text += DAY_NAMES[day];
-      if (end - day > 1)
-        text += std::string("-") + DAY_NAMES[end - 1];
-      for (const Slot &slot : week[day])
-        text += " " + time_text(slot.on) + "-" + time_text(slot.off);
-    }
-    day = end;
+  for (const Slot &slot : slots)
+    text += (text.empty() ? "" : " ") + time_text(slot.on) + "-" + time_text(slot.off);
+  return text;
+}
+
+namespace {
+
+// "07:30" as hour << 8 | minute in `value`; false when it is not a time.
+bool parse_time(const std::string &text, uint16_t &value) {
+  const size_t colon = text.find(':');
+  if (colon == std::string::npos || colon == 0 || colon > 2 || text.size() != colon + 3)
+    return false;
+  for (size_t i = 0; i < text.size(); i++) {
+    if (i != colon && !std::isdigit(static_cast<unsigned char>(text[i])))
+      return false;
   }
-  return text.empty() ? "none" : text;
+  const int hour = std::stoi(text.substr(0, colon)), minute = std::stoi(text.substr(colon + 1));
+  if (hour > 23 || minute > 59)
+    return false;
+  value = static_cast<uint16_t>(hour << 8 | minute);
+  return true;
+}
+
+}  // namespace
+
+const char *parse_day(const std::string &text, std::array<uint16_t, 6> &registers) {
+  std::vector<Slot> slots;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    if (std::isspace(static_cast<unsigned char>(text[pos]))) {
+      pos++;
+      continue;
+    }
+    size_t end = pos;
+    while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end])))
+      end++;
+    const std::string word = text.substr(pos, end - pos);
+    pos = end;
+    const size_t dash = word.find('-');
+    Slot slot{0, 0};
+    if (dash == std::string::npos || !parse_time(word.substr(0, dash), slot.on) ||
+        !parse_time(word.substr(dash + 1), slot.off))
+      return "a slot is written 06:30-09:00";
+    if (slot.off <= slot.on)
+      return "a slot ends after it starts";
+    if (slots.size() == SLOTS_A_DAY)
+      return "3 slots a day at most";
+    if (!slots.empty() && slot.on < slots.back().off)
+      return "slots must follow each other";
+    slots.push_back(slot);
+  }
+  registers.fill(0);
+  for (size_t i = 0; i < slots.size(); i++) {
+    registers[2 * i] = slots[i].on;
+    registers[2 * i + 1] = slots[i].off;
+  }
+  return nullptr;
 }
 
 }  // namespace thermorossi_rs485

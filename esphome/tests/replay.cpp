@@ -15,8 +15,6 @@ using namespace esphome::thermorossi_rs485;
 
 namespace {
 
-const char *const DAYS[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
-
 std::vector<uint8_t> hex_bytes(const std::string &text) {
   std::string digits;
   for (char c : text) {
@@ -60,19 +58,10 @@ std::string number(double value) {
   return result;
 }
 
-std::string week(const std::optional<Week> &value) {
+std::string day(const std::optional<Week> &value, int day) {
   if (!value)
     return "null";
-  std::string out = "{";
-  for (size_t day = 0; day < value->size(); day++) {
-    out += (day ? ", " : "") + quoted(DAYS[day]) + ": [";
-    for (size_t i = 0; i < (*value)[day].size(); i++) {
-      const Slot &slot = (*value)[day][i];
-      out += (i ? ", [" : "[") + quoted(time_text(slot.on)) + ", " + quoted(time_text(slot.off)) + "]";
-    }
-    out += "]";
-  }
-  return out + "}";
+  return quoted(day_text((*value)[day]));
 }
 
 std::string json(const StoveState &s) {
@@ -95,7 +84,13 @@ std::string json(const StoveState &s) {
       {"alarm_code", integer(s.alarm_code)},
       {"pellets_low", on_off(s.pellets_low)},
       {"schedule", on_off(s.schedule)},
-      {"week", week(s.week)},
+      {"monday", day(s.week, 0)},
+      {"tuesday", day(s.week, 1)},
+      {"wednesday", day(s.week, 2)},
+      {"thursday", day(s.week, 3)},
+      {"friday", day(s.week, 4)},
+      {"saturday", day(s.week, 5)},
+      {"sunday", day(s.week, 6)},
       {"panel_link", on_off(s.panel_link)},
       {"stove_clock", text(s.stove_clock)},
       {"clock_offset", integer(s.clock_offset)},

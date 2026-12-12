@@ -5,8 +5,8 @@ from esphome.const import ENTITY_CATEGORY_DIAGNOSTIC
 
 from . import CONF_THERMOROSSI_RS485_ID, HUB_SCHEMA
 
-# ESPHome has no enum sensor: status and phase are text sensors. `alarms` and `week` stand for
-# the attributes of the bridge's `alarm` and `schedule`.
+# ESPHome has no enum sensor: status and phase are text sensors. `alarms` stands for the
+# attributes of the bridge's `alarm`.
 TEXT_SENSORS = {
     "status": text_sensor.text_sensor_schema(),
     "phase": text_sensor.text_sensor_schema(),
@@ -14,7 +14,6 @@ TEXT_SENSORS = {
         icon="mdi:clock-outline", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
     ),
     "alarms": text_sensor.text_sensor_schema(icon="mdi:alert-circle-outline"),
-    "week": text_sensor.text_sensor_schema(icon="mdi:calendar-clock"),
 }
 
 CONFIG_SCHEMA = HUB_SCHEMA.extend(

@@ -6,13 +6,15 @@ from fakes import FakePublisher, mailbox
 
 from thermorossi_rs485.bridge import SLOW, Bridge
 from thermorossi_rs485.modbus import FrameParser, read_request, read_response, write_request
-from thermorossi_rs485.module import SETTINGS_COMMAND, Module
-from thermorossi_rs485.stove import Stove
+from thermorossi_rs485.module import SCHEDULE_COMMAND, SETTINGS_COMMAND, Module
+from thermorossi_rs485.stove import DAYS, Stove
 
 TOPIC = "thermorossi/stove"
 STATE = f"{TOPIC}/state"
 SET = f"{TOPIC}/stove/set"
 POWER = f"{TOPIC}/power_level/set"
+SCHEDULE = f"{TOPIC}/schedule/set"
+MONDAY = f"{TOPIC}/monday/set"
 FAN = f"{TOPIC}/fan_level/set"
 DISCOVERY = "homeassistant/device/thermorossi_stove/config"
 MONDAY_NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -49,6 +51,20 @@ class Setup:
             (frame,) = FrameParser().feed(request)
             self.module.answer(frame, now)
 
+    def panel_sends_everything(
+        self, now: float, *, monday: tuple[int, int] = (6 << 8 | 30, 9 << 8)
+    ) -> None:
+        """The panel writes all its registers, as when the module asks: off, power 2 seen."""
+        self.panel_polls(now - 0.1, status=2)
+        registers = [0] * 66
+        registers[0], registers[6], registers[7], registers[13] = 0x8000, 7, 1, 1
+        registers[22] = 12 * 64
+        registers[24:66] = [*monday, 0, 0, 0, 0] * 7
+        for request in (read_request(66, 0, 4), write_request(66, 0, registers)):
+            self.hear(request, now)
+            (frame,) = FrameParser().feed(request)
+            self.module.answer(frame, now)
+
     def settings_read(self, now: float) -> list[int]:
         """Registers 7-15 of the module, as the panel reads them after the settings command."""
         (request,) = FrameParser().feed(read_request(66, 7, 9))
@@ -73,7 +89,8 @@ def setup() -> Setup:
 def test_on_connection_the_stove_is_announced() -> None:
     setup = Setup()
     setup.bridge.connected()
-    assert setup.mqtt.subscribed == [SET, POWER, FAN, "homeassistant/status"]
+    days = [f"{TOPIC}/{day}/set" for day in DAYS]
+    assert setup.mqtt.subscribed == [SET, SCHEDULE, POWER, FAN, *days, "homeassistant/status"]
     (discovery,) = setup.mqtt.on(DISCOVERY)
     assert json.loads(discovery)["dev"]["name"] == "Pellet stove"
     assert setup.mqtt.on(f"{TOPIC}/availability") == ["online"]
@@ -183,6 +200,46 @@ def test_a_setting_is_refused_when_the_panel_does_not_poll(setup: Setup) -> None
 def test_a_retained_setting_is_ignored(setup: Setup) -> None:
     setup.panel_polls(0.0, status=2)
     setup.bridge.message(POWER, b"3", retained=True, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_the_schedule_is_turned_off(setup: Setup) -> None:
+    setup.panel_sends_everything(0.0)
+    setup.bridge.message(SCHEDULE, b"OFF", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == SETTINGS_COMMAND
+    read = setup.settings_read(0.7)
+    assert (read[0], read[12 - 7]) == (0, 2)  # off: the power level it last burnt at
+
+
+def test_a_day_goes_to_the_module(setup: Setup) -> None:
+    setup.panel_sends_everything(0.0)
+    setup.bridge.message(MONDAY, b"06:00-07:30", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == SCHEDULE_COMMAND
+
+
+@pytest.mark.parametrize("payload", [b"06:00", b"09:00-07:00", b"maybe"])
+def test_a_day_that_cannot_be_is_refused(setup: Setup, payload: bytes) -> None:
+    setup.panel_sends_everything(0.0)
+    setup.bridge.message(MONDAY, payload, retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_day_is_refused_when_the_panel_does_not_poll(setup: Setup) -> None:
+    setup.bridge.message(MONDAY, b"", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_new_day_is_published_at_once(setup: Setup) -> None:
+    setup.panel_sends_everything(0.0)
+    setup.bridge.tick(0.0)
+    setup.panel_sends_everything(1.0, monday=(7 << 8, 9 << 8))
+    setup.bridge.tick(1.0)
+    assert [s["monday"] for s in setup.states()] == ["06:30-09:00", "07:00-09:00"]
+
+
+def test_an_unknown_schedule_command_is_ignored(setup: Setup) -> None:
+    setup.panel_sends_everything(0.0)
+    setup.bridge.message(SCHEDULE, b"MAYBE", retained=False, now=0.5)
     assert mailbox(setup.module, 0.6)[1] == 0
 
 

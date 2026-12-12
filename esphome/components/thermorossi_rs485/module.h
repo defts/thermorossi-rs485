@@ -6,6 +6,7 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -17,9 +18,11 @@ namespace thermorossi_rs485 {
 
 enum class Command : uint16_t { ON = 0x5A00, OFF = 0xA500 };
 
-// The command that makes the panel read registers 7-15 and take the settings in them.
-constexpr uint16_t SETTINGS_COMMAND = 0x0001;
+// The commands that make the panel read the module's registers and take what is in them: the
+// settings (registers 7-15: the flags, the power and fan levels, the setpoint), and the schedule.
+constexpr uint16_t SETTINGS_COMMAND = 0x0001, SCHEDULE_COMMAND = 0x0002;
 constexpr int SETTINGS_FIRST = 7, SETTINGS_COUNT = 9;
+constexpr uint16_t SCHEDULE_ON = 1;  // bit 0 of the flags
 
 // Polled this long without the schedule, the module asks the panel for all its registers.
 constexpr double ASK_AFTER = 5.0;
@@ -39,6 +42,8 @@ inline constexpr Setting FAN_LEVEL{"fan level", FAN, 1, 6};
 const char *refusal(Command command, const StoveState &state);
 // Why `setting` must not be changed to `value` in `state`; nullptr when it can be.
 const char *setting_refusal(const Setting &setting, int value, const StoveState &state);
+// Why the schedule must not be changed, or turned on or off, in `state`; nullptr when it can be.
+const char *schedule_refusal(const StoveState &state);
 
 class Module {
  public:
@@ -47,9 +52,15 @@ class Module {
   Module();
   // Puts `command` in the mailbox, in place of one still waiting.
   void send(Command command);
-  // Asks the panel to take `value` for `setting`, with any other change still waiting. Returns why
+  // Asks the panel to take `value` for `setting`, with any other setting still waiting. Returns why
   // the module did not, nullptr when it did.
   const char *change(const Setting &setting, uint16_t value);
+  // Asks the panel to turn its weekly schedule on or off. Returns why the module did not, nullptr
+  // when it did.
+  const char *switch_schedule(bool on);
+  // Asks the panel to take `registers`, the 6 of a schedule day (0: Monday), with any other day
+  // still waiting. Returns why the module did not, nullptr when it did.
+  const char *set_day(int day, const std::array<uint16_t, 6> &registers);
   // What the module answers to `frame`, heard at `now` (seconds); empty when it stays silent.
   std::optional<std::vector<uint8_t>> answer(const Frame &frame, double now);
   // Where the module tells what becomes of a command.
@@ -58,10 +69,12 @@ class Module {
  protected:
   // As fresh as at power-on: what the panel adopts, and an empty mailbox.
   void reset_();
+  const char *post_settings_(const std::map<int, uint16_t> &changes);
   void post_(uint16_t command);
   // Without the schedule, puts 0 in register 0: the panel then writes all its registers again,
   // register 0 back to 0x8000 with them.
   void ask_(double now);
+  bool knows_(int first, int count) const;
   std::vector<uint8_t> read_(int start, int count, double now);
   void write_(int start, const std::vector<uint16_t> &values);
   bool taken_() const;
@@ -71,10 +84,11 @@ class Module {
 
   std::array<uint16_t, 256> registers_{};
   std::bitset<256> known_;  // the registers the panel wrote since the module started afresh
-  // Registers 7-15 the module answers in place of the panel's own, while the settings command
-  // waits.
-  std::array<std::optional<uint16_t>, SETTINGS_COUNT> settings_{};
-  bool settings_read_{false};
+  // What the module answers in place of the panel's own registers, while the command that makes
+  // the panel read them waits; and whether the panel has read them.
+  std::map<int, uint16_t> pending_;
+  bool pending_read_{false};
+  std::optional<uint16_t> power_;      // the power level the panel last said, the stove burning
   std::optional<double> delivered_;    // when the panel first read the command in the mailbox
   std::optional<double> last_heard_;   // the panel's last request to the module
   std::optional<double> first_heard_;  // its first since the module started afresh

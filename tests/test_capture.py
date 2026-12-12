@@ -57,8 +57,7 @@ def test_anonymising_moves_the_clock_and_replaces_the_schedule() -> None:
         stove.observe(read_frame, now)
     state = stove.state(62.5)
     assert state.stove_clock == "Mon 12:01"
-    assert state.week is not None
-    assert state.week["wednesday"] == [["06:30", "09:00"], ["17:30", "22:00"]]
+    assert state.wednesday == "06:30-09:00 17:30-22:00"
 
 
 def test_anonymising_replaces_the_schedule_the_panel_reads_too() -> None:

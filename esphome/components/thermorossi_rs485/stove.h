@@ -18,9 +18,11 @@ namespace thermorossi_rs485 {
 constexpr uint8_t MODULE = 66;
 constexpr uint8_t BOARD = 55;
 
-// Module registers the module answers too: the power and fan levels, and the schedule, 6 registers
-// a day from Monday.
-constexpr int POWER = 12, FAN = 13, SCHEDULE = 24, SCHEDULE_COUNT = 42;
+// Module registers the module answers too: the flags (bit 0: the schedule on), the power and fan
+// levels, and the schedule, 6 registers a day from Monday.
+constexpr int FLAGS = 7, POWER = 12, FAN = 13, SCHEDULE = 24, SCHEDULE_COUNT = 42;
+constexpr int SLOTS_A_DAY = 3;
+inline constexpr const char *DAYS[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
 
 // A module the panel has not polled for this long is no longer adopted.
 constexpr double LINK_TIMEOUT = 10.0;
@@ -103,9 +105,11 @@ StoveState decode(const Registers &module, const Registers &board, bool linked, 
 std::string time_text(uint16_t value);
 // "none", or the names joined by ", ".
 std::string alarms_text(const std::vector<std::string> &alarms);
-// "Mon-Fri 06:30-09:00 17:30-22:00; Sat 08:00-23:00": days in a row with the same slots grouped,
-// days without a slot left out, "none" for an empty week.
-std::string week_text(const Week &week);
+// "06:30-09:00 17:30-22:00": a day's slots in use, empty for none.
+std::string day_text(const std::vector<Slot> &slots);
+// A day's 6 schedule registers for slots written as day_text writes them. Returns why they
+// cannot be, nullptr when they can.
+const char *parse_day(const std::string &text, std::array<uint16_t, 6> &registers);
 
 }  // namespace thermorossi_rs485
 }  // namespace esphome

@@ -1,8 +1,8 @@
 # thermorossi-rs485
 
-Read a Thermorossi pellet stove, turn it on and off and set its power and fan levels through the
-RJ45 port at its back, from Home Assistant, without the iControl Wi-Fi module and without the
-cloud.
+Read a Thermorossi pellet stove, turn it on and off, set its power and fan levels and its weekly
+schedule through the RJ45 port at its back, from Home Assistant, without the iControl Wi-Fi module
+and without the cloud.
 
 ```mermaid
 flowchart LR
@@ -14,12 +14,11 @@ flowchart LR
 The stove's panel drives an RS-485 bus (Modbus RTU, 38400 baud). After power-on it looks for a
 Wi-Fi module at address 66; this project answers there, like the official module. The panel then
 sends it its whole state (status, power, fan, setpoint, flue gas temperature, clock, schedule) and
-takes commands from it: on, off, and the power and fan levels. Listening to the panel and the
-power board adds the fire's phase, the exhaust fan speed and the auger.
+takes commands from it: on, off, the power and fan levels, the weekly schedule. Listening to the
+panel and the power board adds the fire's phase, the exhaust fan speed and the auger.
 
-**Status: early.** Reading works, and so do on, off and the power and fan levels. The schedule can
-be set, but is not exposed yet; setting the clock is not found yet
-([research.md](docs/research.md)).
+**Status: early.** Reading works, and so do on, off, the power and fan levels, the weekly schedule
+and its switch. Setting the clock is not found ([research.md](docs/research.md)).
 
 ## Two ways
 

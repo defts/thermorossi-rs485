@@ -1,7 +1,7 @@
 [project]
 name = "thermorossi-rs485"
-version = "0.2.0"
-description = "Read a Thermorossi pellet stove, turn it on and off and set its power and fan levels through the RS-485 bus of its RJ45 port, as its Wi-Fi module would, and bridge it to Home Assistant over MQTT."
+version = "0.3.0"
+description = "Read a Thermorossi pellet stove, turn it on and off, set its power and fan levels and its weekly schedule through the RS-485 bus of its RJ45 port, as its Wi-Fi module would, and bridge it to Home Assistant over MQTT."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

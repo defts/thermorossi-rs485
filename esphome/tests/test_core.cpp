@@ -1,5 +1,7 @@
 // Unit tests of the component's core: the CRC, the frame parser, the module and the decoding.
 // Named as their Python counterparts in tests/, where there is one.
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <iterator>
 #include <string>
@@ -111,7 +113,7 @@ StoveState state_of(const RegisterValues &module, const RegisterValues &board = 
   return decode(registers(module), registers(board), true, 0.0, local_week_minute);
 }
 
-constexpr int STATUS = 6, FLAGS = 7, ALARMS_LOW = 8, ALARMS_HIGH = 9, PELLETS = 10, SETPOINT = 15, CLOCK = 22;
+constexpr int STATUS = 6, ALARMS_LOW = 8, ALARMS_HIGH = 9, PELLETS = 10, SETPOINT = 15, CLOCK = 22;
 constexpr int PHASE = 35;
 
 // The frame parser.
@@ -328,16 +330,51 @@ void after_a_long_silence_the_module_starts_afresh() {
   CHECK(ask(module, POLL, LINK_TIMEOUT + 1.0) == FRESH_ANSWER);
 }
 
-// The panel's state, registers 1-24, as it writes it: power 2, fan 1, setpoint 22 °C.
-void panel_sends_its_settings(Module &module, double now) {
+// The panel's state, registers 1-24, as it writes it: burning at power 2, or off; fan 1, setpoint
+// 22 °C, the schedule on.
+void panel_sends_its_settings(Module &module, double now, bool burning = true) {
   Values registers(24, 0);
   registers[3 - 1] = 0x2000;
-  registers[6 - 1] = 3;
-  registers[7 - 1] = 129;
-  registers[12 - 1] = 2;
+  registers[6 - 1] = burning ? 3 : 7;
+  registers[7 - 1] = burning ? 129 : 1;
+  registers[12 - 1] = burning ? 2 : 0;
   registers[13 - 1] = 1;
   registers[15 - 1] = 160;
   panel_writes(module, 1, registers, now);
+}
+
+// A week of slots, 06:30-09:00 and 17:30-22:00 every day, as the panel writes it.
+Values week_registers() {
+  Values week;
+  for (int day = 0; day < 7; day++)
+    week.insert(week.end(), {6 << 8 | 30, 9 << 8, 17 << 8 | 30, 22 << 8, 0, 0});
+  return week;
+}
+
+void panel_sends_everything(Module &module, double now) {
+  Values registers(66, 0);
+  registers[0] = 0x8000;
+  registers[3] = 0x2000;
+  registers[6] = 7;
+  registers[7] = 1;
+  registers[13] = 1;
+  registers[15] = 160;
+  const Values week = week_registers();
+  std::copy(week.begin(), week.end(), registers.begin() + 24);
+  panel_writes(module, 0, registers, now);
+}
+
+// Registers 24-65, as the panel reads them after the schedule command.
+Values schedule_read(Module &module, double now) {
+  const Bytes answer = ask(module, read_request(MODULE, 24, 42), now);
+  Values values;
+  for (size_t i = 0; i < 42 && 4 + 2 * i < answer.size(); i++)
+    values.push_back(static_cast<uint16_t>(answer[3 + 2 * i] << 8 | answer[4 + 2 * i]));
+  return values;
+}
+
+Values slice(const Values &values, size_t first, size_t count) {
+  return Values(values.begin() + first, values.begin() + first + count);
 }
 
 // Registers 7-15, as the panel reads them after the settings command.
@@ -471,6 +508,109 @@ void the_module_asks_again_if_the_panel_did_not_answer() {
   CHECK(mailbox(module, ASK_AFTER + ASK_AGAIN).at(0) == 0x0000);
 }
 
+void a_day_goes_with_the_panel_s_own_other_days() {
+  Module module;
+  panel_sends_everything(module, 0.0);
+  const std::array<uint16_t, 6> tuesday{6 << 8, 9 << 8, 0, 0, 0, 0};
+  CHECK(module.set_day(1, tuesday) == nullptr);
+  CHECK(mailbox(module, 0.1).at(1) == SCHEDULE_COMMAND);
+  const Values week = schedule_read(module, 0.2);
+  CHECK(slice(week, 6, 6) == Values(tuesday.begin(), tuesday.end()));
+  CHECK(slice(week, 0, 6) == slice(week_registers(), 0, 6));
+  CHECK(slice(week, 12, 30) == slice(week_registers(), 12, 30));
+}
+
+void days_waiting_together_go_together() {
+  Module module;
+  panel_sends_everything(module, 0.0);
+  module.set_day(5, {8 << 8, 23 << 8, 0, 0, 0, 0});
+  module.set_day(6, {});
+  const Values week = schedule_read(module, 0.1);
+  CHECK(slice(week, 30, 6) == Values({8 << 8, 23 << 8, 0, 0, 0, 0}));
+  CHECK(slice(week, 36, 6) == Values(6, 0));
+}
+
+void once_the_panel_read_the_week_the_module_asks_for_it_back() {
+  Module module;
+  panel_sends_everything(module, 0.0);
+  module.set_day(0, {});
+  mailbox(module, 0.1);
+  schedule_read(module, 0.2);
+  panel_sends_its_settings(module, 0.3, false);  // register 1 at 0: taken
+  CHECK(mailbox(module, 0.4) == Values({0x0000, 0}));
+}
+
+void no_day_until_the_panel_sent_the_week_it_took() {
+  Module module;
+  panel_sends_everything(module, 0.0);
+  module.set_day(0, {});
+  schedule_read(module, 0.1);
+  panel_sends_its_settings(module, 0.2, false);
+  // Registers 25-29 still hold Monday's old slots: sent now, they would come back.
+  CHECK(module.set_day(1, {}) != nullptr);
+  panel_sends_everything(module, 0.5);
+  CHECK(module.set_day(1, {}) == nullptr);
+}
+
+void the_last_schedule_switch_before_the_panel_reads_wins() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);  // burning: flags 129
+  module.switch_schedule(false);
+  module.switch_schedule(true);
+  CHECK(settings_read(module, 0.1).at(0) == 129);
+}
+
+void a_level_and_the_schedule_switch_go_together() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(POWER_LEVEL, 3);
+  module.switch_schedule(false);
+  const Values read = settings_read(module, 0.1);
+  CHECK(read.at(0) == 128 && read.at(12 - 7) == 3);
+}
+
+void no_day_before_the_panel_sent_its_schedule() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  CHECK(module.set_day(0, {}) != nullptr);
+  CHECK(mailbox(module, 0.1).at(1) == 0);
+}
+
+void the_schedule_is_turned_off_in_the_flags() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);  // burning: flags 129
+  CHECK(module.switch_schedule(false) == nullptr);
+  CHECK(mailbox(module, 0.1).at(1) == SETTINGS_COMMAND);
+  CHECK(settings_read(module, 0.2).at(0) == 128);
+}
+
+void off_the_panel_gets_back_the_power_level_it_last_burnt_at() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  panel_sends_its_settings(module, 1.0, false);
+  CHECK(module.switch_schedule(false) == nullptr);
+  const Values read = settings_read(module, 1.1);
+  CHECK(read.at(0) == 0 && read.at(12 - 7) == 2);
+}
+
+void off_the_schedule_waits_for_a_power_level_seen_burning() {
+  Module module;
+  panel_sends_its_settings(module, 0.0, false);
+  CHECK(module.switch_schedule(false) != nullptr);
+  CHECK(mailbox(module, 0.1).at(1) == 0);
+}
+
+void a_day_and_a_setting_do_not_mix() {
+  Module module;
+  panel_sends_everything(module, 0.0);
+  panel_sends_its_settings(module, 0.0);
+  module.set_day(0, {});
+  CHECK(module.change(FAN_LEVEL, 2) != nullptr);
+  CHECK(module.switch_schedule(true) != nullptr);
+  module.send(Command::OFF);
+  CHECK(module.set_day(0, {}) != nullptr);
+}
+
 // The stove's state.
 
 void the_link_drops_when_the_panel_stops_polling() {
@@ -592,13 +732,28 @@ void the_clock_offset_is_taken_when_the_clock_turns() {
 
 // The texts of the ESPHome entities that stand for the bridge's attributes.
 
-void week_text_groups_days_alike() {
-  Week week;
-  for (int day = 0; day < 5; day++)
-    week[day] = {{6 << 8 | 30, 9 << 8}, {17 << 8 | 30, 22 << 8}};
-  week[5] = {{8 << 8, 23 << 8}};
-  CHECK(week_text(week) == "Mon-Fri 06:30-09:00 17:30-22:00; Sat 08:00-23:00");
-  CHECK(week_text(Week{}) == "none");
+void a_day_reads_its_slots_in_use() {
+  CHECK(day_text({{6 << 8 | 30, 9 << 8}, {17 << 8 | 30, 22 << 8}}) == "06:30-09:00 17:30-22:00");
+  CHECK(day_text({}).empty());
+}
+
+void a_day_written_as_it_reads() {
+  std::array<uint16_t, 6> registers{};
+  CHECK(parse_day("06:30-09:00 17:30-22:00", registers) == nullptr);
+  CHECK(registers == (std::array<uint16_t, 6>{6 << 8 | 30, 9 << 8, 17 << 8 | 30, 22 << 8, 0, 0}));
+  CHECK(parse_day("  ", registers) == nullptr);
+  CHECK(registers == (std::array<uint16_t, 6>{}));
+  CHECK(parse_day("5:00-8:05", registers) == nullptr);
+  CHECK(registers == (std::array<uint16_t, 6>{5 << 8, 8 << 8 | 5, 0, 0, 0, 0}));
+}
+
+void a_day_that_cannot_be_is_refused() {
+  for (const char *text : {"05:00-06:00 07:00-08:00 09:00-10:00 11:00-12:00", "07:00-09:00 08:00-10:00",
+                           "09:00-07:00", "07:00-07:00", "24:00-24:30", "07:60-08:00", "07:00", "7h-8h",
+                           "07:0-08:00", "007:00-08:00", "22:00-00:00"}) {
+    std::array<uint16_t, 6> registers{};
+    CHECK(parse_day(text, registers) != nullptr);
+  }
 }
 
 void alarms_text_names_them_or_says_none() {
@@ -656,6 +811,17 @@ const Test TESTS[] = {
     TEST(without_the_schedule_the_module_asks_for_it),
     TEST(the_module_asks_again_if_the_panel_did_not_answer),
     TEST(no_question_when_the_schedule_comes_first),
+    TEST(a_day_goes_with_the_panel_s_own_other_days),
+    TEST(no_day_until_the_panel_sent_the_week_it_took),
+    TEST(the_last_schedule_switch_before_the_panel_reads_wins),
+    TEST(a_level_and_the_schedule_switch_go_together),
+    TEST(days_waiting_together_go_together),
+    TEST(once_the_panel_read_the_week_the_module_asks_for_it_back),
+    TEST(no_day_before_the_panel_sent_its_schedule),
+    TEST(the_schedule_is_turned_off_in_the_flags),
+    TEST(off_the_panel_gets_back_the_power_level_it_last_burnt_at),
+    TEST(off_the_schedule_waits_for_a_power_level_seen_burning),
+    TEST(a_day_and_a_setting_do_not_mix),
     TEST(the_link_drops_when_the_panel_stops_polling),
     TEST(a_long_silence_of_the_board_does_not_count_as_auger_time),
     TEST(the_auger_run_time_is_rounded_as_python_rounds),
@@ -672,7 +838,9 @@ const Test TESTS[] = {
     TEST(an_impossible_clock_is_unknown),
     TEST(a_schedule_with_a_missing_register_is_unknown),
     TEST(the_clock_offset_is_taken_when_the_clock_turns),
-    TEST(week_text_groups_days_alike),
+    TEST(a_day_reads_its_slots_in_use),
+    TEST(a_day_written_as_it_reads),
+    TEST(a_day_that_cannot_be_is_refused),
     TEST(alarms_text_names_them_or_says_none),
 };
 

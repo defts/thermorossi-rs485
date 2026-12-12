@@ -69,10 +69,10 @@ std::optional<std::string> alarms(const StoveState &state) {
   return alarms_text(state.alarms);
 }
 
-std::optional<std::string> week(const StoveState &state) {
+std::optional<std::string> day(const StoveState &state, int day) {
   if (!state.week)
     return {};
-  return week_text(*state.week);
+  return day_text((*state.week)[day]);
 }
 
 }  // namespace
@@ -170,6 +170,25 @@ void ThermorossiRS485::change(const Setting &setting, float value) {
     ESP_LOGW(TAG, "Setting the %s to %ld refused: %s", setting.name, level, reason);
 }
 
+void ThermorossiRS485::switch_schedule(bool on) {
+  const char *reason = schedule_refusal(this->stove_.state(millis_64() / 1000.0, std::nullopt));
+  if (reason == nullptr)
+    reason = this->module_.switch_schedule(on);
+  if (reason != nullptr)
+    ESP_LOGW(TAG, "Turning the schedule %s refused: %s", on ? "on" : "off", reason);
+}
+
+void ThermorossiRS485::set_day(int day, const std::string &slots) {
+  std::array<uint16_t, 6> registers{};
+  const char *reason = parse_day(slots, registers);
+  if (reason == nullptr)
+    reason = schedule_refusal(this->stove_.state(millis_64() / 1000.0, std::nullopt));
+  if (reason == nullptr)
+    reason = this->module_.set_day(day, registers);
+  if (reason != nullptr)
+    ESP_LOGW(TAG, "%s's slots '%s' refused: %s", DAYS[day], slots.c_str(), reason);
+}
+
 void ThermorossiRS485::publish_(double now) {
   const StoveState state = this->stove_.state(now, this->local_week_minute_());
   const StoveState &old = this->published_;
@@ -185,8 +204,14 @@ void ThermorossiRS485::publish_(double now) {
   publish(this->alarm_binary_sensor_, state.alarm, old.alarm, all);
   publish(this->alarms_text_sensor_, alarms(state), alarms(old), all);
   publish(this->pellets_low_binary_sensor_, state.pellets_low, old.pellets_low, all);
-  publish(this->schedule_binary_sensor_, state.schedule, old.schedule, all);
-  publish(this->week_text_sensor_, week(state), week(old), all);
+  if (this->schedule_switch_ != nullptr && state.schedule && due(state.schedule, old.schedule, all))
+    this->schedule_switch_->publish_state(*state.schedule);
+  for (int d = 0; d < 7; d++) {
+    // A text has no unknown: nothing until the panel sends its schedule.
+    const std::optional<std::string> slots = day(state, d);
+    if (this->days_[d] != nullptr && slots && due(slots, day(old, d), all))
+      this->days_[d]->publish_state(*slots);
+  }
   publish(this->panel_link_binary_sensor_, std::optional<bool>(state.panel_link), std::optional<bool>(old.panel_link),
           all);
   publish(this->stove_clock_text_sensor_, state.stove_clock, old.stove_clock, all);

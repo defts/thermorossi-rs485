@@ -1,10 +1,18 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fakes import fixture
 
 from thermorossi_rs485.capture import Chunk, replay
 from thermorossi_rs485.modbus import FrameParser, read_request, read_response, write_request
-from thermorossi_rs485.stove import LINK_TIMEOUT, Stove, StoveState, decode
+from thermorossi_rs485.stove import (
+    LINK_TIMEOUT,
+    Stove,
+    StoveState,
+    day_text,
+    decode,
+    parse_day,
+)
 
 
 def heard(chunks: list[Chunk]) -> tuple[Stove, float, list[StoveState]]:
@@ -36,8 +44,7 @@ def test_after_adoption_the_whole_state_is_known() -> None:
     assert state.pellets_low == "OFF"
     assert state.schedule == "ON"
     assert state.stove_clock == "Mon 12:00"
-    assert state.week is not None
-    assert state.week["sunday"] == [["06:30", "09:00"], ["17:30", "22:00"]]
+    assert state.sunday == "06:30-09:00 17:30-22:00"
 
 
 def test_on_then_off_as_the_panel_reports_them() -> None:
@@ -52,7 +59,7 @@ def test_on_then_off_as_the_panel_reports_them() -> None:
 
 def test_after_a_restart_the_schedule_is_unknown() -> None:
     stove, now, _ = heard(fixture("on-off.txt"))
-    assert stove.state(now).week is None
+    assert stove.state(now).monday is None
 
 
 def test_the_board_alone_tells_the_fire_and_the_auger() -> None:
@@ -150,14 +157,15 @@ def test_an_impossible_clock_is_unknown() -> None:
 
 def test_a_schedule_with_a_missing_register_is_unknown() -> None:
     registers = dict.fromkeys(range(24, 65), 0)
-    assert state_of(registers).week is None
+    assert state_of(registers).sunday is None
+    assert state_of({**registers, 65: 0}).sunday == ""
 
 
 def test_the_state_reads_as_json_values() -> None:
     stove, now, _ = heard(fixture("adoption.txt"))
     data = stove.state(now).as_dict()
     assert data["alarms"] == []
-    assert data["week"]["monday"] == [["06:30", "09:00"], ["17:30", "22:00"]]
+    assert data["monday"] == "06:30-09:00 17:30-22:00"
 
 
 def test_writes_to_the_board_are_heard_too() -> None:
@@ -178,3 +186,43 @@ def test_the_clock_offset_is_taken_when_the_clock_turns() -> None:
     assert stove.state(0.0, turned).clock_offset == 1
     assert stove.state(5.0, turned + timedelta(seconds=40)).clock_offset == 1
     assert stove.state(5.0).clock_offset is None
+
+
+def test_a_day_reads_its_slots_in_use() -> None:
+    assert day_text([(6 << 8 | 30, 9 << 8), (0, 0), (0, 0)]) == "06:30-09:00"
+    assert day_text([(0, 0)] * 3) == ""
+
+
+def test_a_day_written_as_it_reads() -> None:
+    assert parse_day("06:30-09:00 17:30-22:00") == [
+        6 << 8 | 30,
+        9 << 8,
+        17 << 8 | 30,
+        22 << 8,
+        0,
+        0,
+    ]
+    assert parse_day("  ") == [0] * 6
+    assert parse_day("5:00-8:05") == [5 << 8, 8 << 8 | 5, 0, 0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "05:00-06:00 07:00-08:00 09:00-10:00 11:00-12:00",  # four slots
+        "07:00-09:00 08:00-10:00",  # overlapping
+        "09:00-07:00",  # ends before it starts
+        "07:00-07:00",
+        "24:00-24:30",
+        "07:60-08:00",
+        "07:00",
+        "7h-8h",
+        "07:0-08:00",
+        "007:00-08:00",
+        "\u0660\u0665:\u0660\u0660-\u0660\u0668:\u0660\u0660",  # digits, but not ASCII
+        "22:00-00:00",  # a slot ends the same day
+    ],
+)
+def test_a_day_that_cannot_be_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        parse_day(text)

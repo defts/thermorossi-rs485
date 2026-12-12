@@ -40,7 +40,18 @@ def test_the_levels_are_numbers_unknown_when_off() -> None:
         assert number["value_template"] == f"{{{{ value_json.{key} or None }}}}"
 
 
-def test_the_levels_listen_where_the_bridge_does() -> None:
+def test_the_days_are_texts_checked_before_sending() -> None:
+    components = discovery("thermorossi/stove", "thermorossi_stove", "Stove")["cmps"]
+    monday = components["monday"]
+    assert monday["p"] == "text"
+    assert monday["value_template"] == "{{ value_json.monday or '' }}"
+    assert re.match(monday["pattern"], "06:30-09:00 17:30-22:00")
+    assert re.match(monday["pattern"], "")
+    assert not re.match(monday["pattern"], "06:30-09:00 17:30-21:00 21:30-22:00 22:30-23:00")
+    assert components["schedule"]["p"] == "switch"
+
+
+def test_the_commands_listen_where_the_bridge_does() -> None:
     components = discovery("thermorossi/stove", "thermorossi_stove", "Stove")["cmps"]
     bridge = Bridge(
         FakePublisher(),
@@ -50,8 +61,10 @@ def test_the_levels_listen_where_the_bridge_does() -> None:
         name="Stove",
         local_time=datetime.now,
     )
-    for setting in Setting:
-        assert components[setting.key]["command_topic"] == bridge.setting_topic(setting)
+    for key, component in components.items():
+        if component["p"] in ("switch", "number", "text"):
+            assert component["command_topic"] == bridge.set_topic(key)
+    assert {s.key for s in Setting} <= set(components)
 
 
 def test_attributes_come_from_the_state_too() -> None:

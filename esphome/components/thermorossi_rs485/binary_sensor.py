@@ -13,7 +13,6 @@ from . import CONF_THERMOROSSI_RS485_ID, DISABLED_BY_DEFAULT, HUB_SCHEMA
 BINARY_SENSORS = {
     "alarm": binary_sensor.binary_sensor_schema(device_class=DEVICE_CLASS_PROBLEM),
     "pellets_low": binary_sensor.binary_sensor_schema(device_class=DEVICE_CLASS_PROBLEM),
-    "schedule": binary_sensor.binary_sensor_schema(icon="mdi:calendar-clock"),
     "panel_link": binary_sensor.binary_sensor_schema(
         device_class=DEVICE_CLASS_CONNECTIVITY,
         entity_category=ENTITY_CATEGORY_DIAGNOSTIC,

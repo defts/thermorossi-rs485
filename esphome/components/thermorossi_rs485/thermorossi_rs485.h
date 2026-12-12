@@ -1,10 +1,13 @@
 #pragma once
 
+#include <array>
 #include <optional>
+#include <string>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/sensor/sensor.h"
+#include "esphome/components/text/text.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/uart/uart.h"
 #include "esphome/core/component.h"
@@ -22,6 +25,7 @@ namespace esphome {
 namespace thermorossi_rs485 {
 
 class StoveSwitch;
+class ScheduleSwitch;
 
 // Answers the stove's panel as its Wi-Fi module (slave 66), listens to the panel and the power
 // board, and publishes the stove's state.
@@ -34,14 +38,12 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
   SUB_SENSOR(auger_run_time)
   SUB_BINARY_SENSOR(alarm)
   SUB_BINARY_SENSOR(pellets_low)
-  SUB_BINARY_SENSOR(schedule)
   SUB_BINARY_SENSOR(panel_link)
   SUB_BINARY_SENSOR(auger)
   SUB_TEXT_SENSOR(status)
   SUB_TEXT_SENSOR(phase)
   SUB_TEXT_SENSOR(stove_clock)
   SUB_TEXT_SENSOR(alarms)
-  SUB_TEXT_SENSOR(week)
   SUB_NUMBER(power_level)
   SUB_NUMBER(fan_level)
 
@@ -53,6 +55,9 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
   float get_setup_priority() const override { return setup_priority::DATA; }
 
   void set_stove_switch(StoveSwitch *stove_switch) { this->stove_switch_ = stove_switch; }
+  void set_schedule_switch(ScheduleSwitch *schedule_switch) { this->schedule_switch_ = schedule_switch; }
+  // The text of a schedule day, 0 for Monday.
+  void set_day_text(int day, text::Text *text) { this->days_[day] = text; }
 #ifdef USE_TIME
   void set_time(time::RealTimeClock *time) { this->time_ = time; }
 #endif
@@ -60,6 +65,10 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
   void command(bool on);
   // Asks the panel to take `value` for `setting`, unless the stove's state forbids it.
   void change(const Setting &setting, float value);
+  // Turns the panel's weekly schedule on or off, unless the stove's state forbids it.
+  void switch_schedule(bool on);
+  // Asks the panel to take a day's slots, written as "06:30-09:00 17:30-22:00".
+  void set_day(int day, const std::string &slots);
 
  protected:
   // A late frame is only listened to: the module is not asked.
@@ -73,6 +82,8 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
   StoveState published_;
   bool published_once_{false};
   StoveSwitch *stove_switch_{nullptr};
+  ScheduleSwitch *schedule_switch_{nullptr};
+  std::array<text::Text *, 7> days_{};
 #ifdef USE_TIME
   time::RealTimeClock *time_{nullptr};
 #endif

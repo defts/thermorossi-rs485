@@ -55,6 +55,25 @@ switch:
   - platform: thermorossi_rs485
     stove:
       name: None
+    schedule:
+      name: Schedule
+
+text:
+  - platform: thermorossi_rs485
+    monday:
+      name: Monday
+    tuesday:
+      name: Tuesday
+    wednesday:
+      name: Wednesday
+    thursday:
+      name: Thursday
+    friday:
+      name: Friday
+    saturday:
+      name: Saturday
+    sunday:
+      name: Sunday
 
 sensor:
   - platform: thermorossi_rs485
@@ -91,8 +110,6 @@ binary_sensor:
       name: Alarm
     pellets_low:
       name: Pellets
-    schedule:
-      name: Schedule
     panel_link:
       name: Panel link
     auger:
@@ -108,5 +125,3 @@ text_sensor:
       name: Stove clock
     alarms:
       name: Alarms
-    week:
-      name: Week
