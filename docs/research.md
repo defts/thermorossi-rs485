@@ -22,7 +22,8 @@ them, safest first.
 ### 1. Long silences (no stove action)
 
 Stop the module for 1 min, then 5, then 30. Does the panel keep polling, and take the module back
-at once? This tells whether the bridge can be restarted or updated at any time.
+at once? This tells whether the bridge can be restarted or updated at any time. Done for 1 and
+5 minutes, the stove off (below); left: 30 minutes, and a few minutes while burning.
 
 ### 2. Back after a power cut (no stove action)
 
@@ -53,7 +54,8 @@ few minutes ahead; or listen to an official iControl module.
 
 - The panel takes on and off from register 1 (`0x5A00`, `0xA500`).
 - An off sent to a stove already off stays in register 1: the module clears it itself.
-- The panel keeps polling a module that restarts within a second or two.
+- The panel keeps polling a silent module, the stove off: a second or two, one minute, five
+  minutes, every 0.8 s throughout; it takes the module back at its first answer.
 - `0x0001` in register 1 makes the panel read registers 7-15 and take the power level, the fan
   level and the setpoint in them: each changed while burning, then all three back.
 - `0x0002` makes the panel read registers 24-65 and take the schedule: one slot moved by a minute,

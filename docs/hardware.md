@@ -70,7 +70,8 @@ opened for the bridge alone: stop it before a `capture`.
 bridge must be answering by then, which a Raspberry Pi booting from the same power cut may not
 manage. Until this is measured ([research.md](research.md)), a stove that came back without its
 module needs its main switch turned off and on again, once it is cold: Home Assistant's
-`panel_link` tells.
+`panel_link` tells. Once adopted, the bridge can be restarted at any time: the panel keeps polling
+([protocol.md](protocol.md#detection)).
 
 ## An ESP32
 

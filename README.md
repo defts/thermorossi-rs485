@@ -44,6 +44,18 @@ Both expose the same entities: [docs/home-assistant.md](docs/home-assistant.md).
 | [protocol.md](docs/protocol.md) | the bus, the registers, the commands |
 | [research.md](docs/research.md) | what is left to find, and the trials |
 
+## First start
+
+The panel looks for the module only during the 27 seconds after the stove is powered on:
+
+1. Switch the stove off at its main switch, once it is cold, and wire the cable.
+2. Start the bridge, or power the ESP32.
+3. Switch the stove on: the panel adopts the module within seconds (`panel_link` on).
+
+Once adopted, the module is polled for good: the bridge can be restarted or updated at any time
+(five minutes of silence tried). A stove that comes back from a power cut without its module needs
+its main switch turned off and on again, once it is cold.
+
 ## The command line
 
 | Command | What it does | Sends |

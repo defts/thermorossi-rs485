@@ -110,8 +110,9 @@ After power-on, the panel sends to address **66** (`0x42`) a read of registers 0
 does not ask again until the next power-on.
 
 Answering with register 0 = `0x8000` and register 3 = `0x2006` (registers 1 and 2 at 0) is enough:
-the panel adopts the module at once. Once adopted, the module is polled for good: restarts of the
-module of a second or two went unnoticed. Longer silences have not been tried.
+the panel adopts the module at once. Once adopted, the module is polled for good: with no answer
+for five minutes, the stove off, the panel kept polling every 0.8 s and took the module back at
+its first answer. Longer silences, and silences while burning, have not been tried.
 
 ### Registers 0, 2 and 3
 
@@ -235,7 +236,8 @@ The method and the next trials: [research.md](research.md).
 - How to set the clock, if anything does.
 - Whether the panel takes settings while shutting down: one, in phase 36, was not read within 7 s.
 - Whether register 0 must change for a command to be taken.
-- What the panel does when the module stays silent for long.
+- Whether the panel still polls a module silent for more than five minutes, or silent while the
+  stove burns.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
 - The unknown board registers, and the alarms.
