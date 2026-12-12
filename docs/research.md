@@ -47,11 +47,13 @@ Off, the panel writes 0 in register 12: the module would give it back with any s
 refuses them. Change the fan level, then the power level, the stove off: does the panel
 take them, and does the power level it starts at next change? Check it at the next start.
 
-### 5. The clock (stove off)
+### 5. The clock (stove off, someone at the panel)
 
-No code of the sweeps made the panel read register 22. Left to try, the module answering the
-panel's own values: high bytes with other low bytes (`0xnn01`, `0xnn02`, `0xnn16`), then codes with
-the minutes in register 2. If none: listen to an official iControl module setting the clock.
+No code of the sweeps made the panel read register 22 or change its clock, and the official
+module's page has no clock either: perhaps nothing sets it. Blind sweeps are over: `0x8601`
+changed settings, and a code that moved the clock could only be undone at the panel. Left, with
+someone at the panel to set it back: `0x8701` to `0xFF01` and `0xnn02`, register 2 at a clock a
+few minutes ahead; or listen to an official iControl module.
 
 ## Done
 
@@ -62,8 +64,10 @@ the minutes in register 2. If none: listen to an official iControl module settin
   level and the setpoint in them: each changed while burning, then all three back.
 - `0x0002` makes the panel read registers 24-65 and take the schedule: one slot moved by a minute,
   then back.
+- Register 7 through `0x0001`, the stove off: the schedule turned off, then on again.
 - Bit 15 of register 0 cleared makes the panel write all its registers again.
 - Register 3 is the panel's, and register 2 the module's: no value in either changed anything.
 - Codes `0xnn03` and `0xnn00` in register 1 (`nn` from `0x00` to `0xFF`, `0xA5` skipped), the
-  stove burning: besides on, only the info command (`0x86nn` or `0x87nn`). `0x0003` to `0x00FF`,
-  the stove off: nothing.
+  stove burning: besides on, only `0x86nn` and `0x87nn`. `0x0003` to `0x00FF` and `0x0101` to
+  `0x8501`, the stove off: nothing for the clock; `0x8601` turned the schedule off and the setpoint
+  to 0 (both set back).

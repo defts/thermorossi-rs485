@@ -164,7 +164,7 @@ values in *Seen* were checked on this stove, the others come from there.
 | 3 | model flags | the panel writes `0x2000` (bit 13: Wi-Fi) | `0x2000` |
 | 4, 5 | firmware versions (official module's page) | | 0; 1884 and 1884 after the info command |
 | 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 3, 7 |
-| 7 | flags | bit 0 schedule enabled, bit 6 room control, bit 7 eco | 1 off, 129 starting, 0 schedule disabled |
+| 7 | flags | bit 0 schedule enabled, the module can set it; bit 6 room control, bit 7 eco | 1 off, 129 burning, 0 schedule disabled |
 | 8, 9 | alarms (bits 0-15, 16-31) | see below | 0 |
 | 10 | pellets | 0 OK, else low | 0 |
 | 12 | power level | 0 off, 1-5; the module can set it | 0, 2, 3 |
@@ -199,9 +199,9 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
 |---|---|---|
 | on | `0x5A00` | status 2 (start) at power 2 within 2 s |
 | off | `0xA500` | status 7 (wait time, schedule kept) within 3 s; nothing visible if already off |
-| settings | `0x0001` | the panel reads registers 7-15 of the module within 2 s, sometimes twice, and takes the power level (12), the fan level (13) and the setpoint (15) in them |
+| settings | `0x0001` | the panel reads registers 7-15 of the module within 2 s, sometimes twice, and takes the flags (7: the schedule on or off), the power level (12), the fan level (13) and the setpoint (15) in them |
 | schedule | `0x0002` | the panel reads registers 24-65 of the module within a second and takes the schedule in them |
-| info | `0x86nn` or `0x87nn` (not told apart) | the panel writes registers 4, 5 and 23, and the power board's version in the firmware strings; with registers 1-24, 422 in register 22 until the next minute, and 99 in register 24 until it writes all its registers again |
+| **never send** | `0x86nn`, `0x87nn` | `0x8600` to `0x8803`, the stove burning: the panel wrote registers 4, 5 and 23, and the power board's version in the firmware strings; with registers 1-24, 422 in register 22 until the next minute, and 99 in register 24 until it writes all its registers again. `0x8601`, the stove off: besides, it turned its schedule off and its setpoint to 0, its fan level to 0 then back to 1 |
 
 - **The panel writes registers 1-24 back, register 1 at 0, whenever one of them changes**: after
   a command that changes its state, and as the flue gas temperature moves. A command is thus
@@ -210,22 +210,27 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
   sent to a stove already off, register 1 kept `0xA500`. The module must clear it itself.
 - **Settings and schedule:** the module answers the panel's own values but for the ones that
   change. Power, fan and setpoint were each changed while burning, then all three back in one
-  command; one slot of the schedule was moved by a minute, the stove off, then back. What the
-  panel does with another register 7 (its flags, the schedule's among them) is not known. The
-  stove off, the panel writes power 0 in register 12, and a settings command would hand it back:
-  not tried.
+  command. The stove off, the schedule was turned off (status 7 to 1) then on again through
+  register 7, power 2 given in register 12; one slot of the schedule was moved by a minute, then
+  back. A command that turned the schedule back on left the setpoint it carried; the next one
+  took it.
+- **The stove off, the panel writes power 0 in register 12**: a settings command hands back what
+  the module answers there. What the panel does with a 0 is not known.
 - Register 0 was incremented with each command (`0x8001`, `0x8002`, …); whether the panel needs it
   is not known.
 - An off keeps the schedule armed: the stove starts again at its next slot.
 - No other code made the panel read anything, or changed anything seen: `0xnn03` and `0xnn00`
   (`nn` from `0x00` to `0xFF`, `0xA5nn` skipped), register 2 at 3, the stove burning; `0x0003` to
-  `0x00FF`, register 2 at 0, the stove off. The clock stayed as it was.
+  `0x00FF`, register 2 at 0, then at a clock a few minutes ahead, the stove off; `0x0101` to
+  `0x8501`, register 2 at that clock. The clock stayed as it was.
+- The official module's page writes power, fan, setpoint, the schedule and turns the schedule on
+  and off; it has nothing for the clock.
 
 ## Open questions
 
 The method and the next trials: [research.md](research.md).
 
-- How to set the clock.
+- How to set the clock, if anything does.
 - What the panel does with a setting while the stove is off.
 - Whether register 0 must change for a command to be taken.
 - What the panel does when the module stays silent for long.
