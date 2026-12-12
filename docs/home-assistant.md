@@ -29,14 +29,14 @@ Main entities:
 | `setpoint` | sensor, °C | Setpoint | the panel's temperature setpoint | module reg 15 |
 | `alarm` | binary sensor, problem | Alarm | on with any alarm bit or status 8; attributes `alarms` (names), `alarm_code` | module reg 6, 8, 9 |
 | `pellets_low` | binary sensor, problem | Pellets | on when the panel reports low pellets | module reg 10 |
-| `schedule` | switch | Schedule | on when the panel's weekly schedule is on; turns it on and off | module reg 7 |
-| `monday` | text | Monday | its slots, `06:30-09:00 17:30-22:00`: up to 3, empty for none; sets them | module reg 24-29 |
-| `tuesday` | text | Tuesday | as `monday` | module reg 30-35 |
-| `wednesday` | text | Wednesday | as `monday` | module reg 36-41 |
-| `thursday` | text | Thursday | as `monday` | module reg 42-47 |
-| `friday` | text | Friday | as `monday` | module reg 48-53 |
-| `saturday` | text | Saturday | as `monday` | module reg 54-59 |
-| `sunday` | text | Sunday | as `monday` | module reg 60-65 |
+| `schedule` | switch, configuration | Schedule | on when the panel's weekly schedule is on; turns it on and off | module reg 7 |
+| `monday` | text, configuration | Monday | its slots, `06:30-09:00 17:30-22:00`: up to 3, empty for none; sets them | module reg 24-29 |
+| `tuesday` | text, configuration | Tuesday | as `monday` | module reg 30-35 |
+| `wednesday` | text, configuration | Wednesday | as `monday` | module reg 36-41 |
+| `thursday` | text, configuration | Thursday | as `monday` | module reg 42-47 |
+| `friday` | text, configuration | Friday | as `monday` | module reg 48-53 |
+| `saturday` | text, configuration | Saturday | as `monday` | module reg 54-59 |
+| `sunday` | text, configuration | Sunday | as `monday` | module reg 60-65 |
 
 Diagnostics:
 

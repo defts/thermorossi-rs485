@@ -49,6 +49,7 @@ def test_the_days_are_texts_checked_before_sending() -> None:
     assert re.match(monday["pattern"], "")
     assert not re.match(monday["pattern"], "06:30-09:00 17:30-21:00 21:30-22:00 22:30-23:00")
     assert components["schedule"]["p"] == "switch"
+    assert {components[k]["entity_category"] for k in ("schedule", "monday")} == {"config"}
 
 
 def test_the_commands_listen_where_the_bridge_does() -> None:

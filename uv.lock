@@ -499,7 +499,7 @@ wheels = [
 
 [[package]]
 name = "thermorossi-rs485"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "." }
 dependencies = [
     { name = "paho-mqtt" },

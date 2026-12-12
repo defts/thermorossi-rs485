@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import switch
+from esphome.const import ENTITY_CATEGORY_CONFIG
 
 from . import (
     CONF_THERMOROSSI_RS485_ID,
@@ -31,6 +32,7 @@ CONFIG_SCHEMA = HUB_SCHEMA.extend(
         cv.Optional(CONF_SCHEDULE): switch.switch_schema(
             ScheduleSwitch,
             icon="mdi:calendar-clock",
+            entity_category=ENTITY_CATEGORY_CONFIG,
             block_inverted=True,
             default_restore_mode="DISABLED",
         ),

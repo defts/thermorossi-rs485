@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import text
+from esphome.const import ENTITY_CATEGORY_CONFIG
 
 from . import (
     CONF_THERMOROSSI_RS485_ID,
@@ -18,7 +19,9 @@ MAX_LENGTH = len("06:30-09:00 17:30-21:00 21:30-23:00")
 
 CONFIG_SCHEMA = HUB_SCHEMA.extend(
     {
-        cv.Optional(day): text.text_schema(DayText, icon="mdi:calendar-clock", mode="TEXT")
+        cv.Optional(day): text.text_schema(
+            DayText, icon="mdi:calendar-clock", entity_category=ENTITY_CATEGORY_CONFIG, mode="TEXT"
+        )
         for day in DAYS
     }
 )

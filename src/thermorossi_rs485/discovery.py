@@ -18,6 +18,9 @@ URL = "https://github.com/defts/thermorossi-rs485"
 DAY_MAX_LENGTH = len(" ".join(["06:30-09:00"] * SLOTS_A_DAY))
 DAY_PATTERN = rf"^(\d\d:\d\d-\d\d:\d\d( \d\d:\d\d-\d\d:\d\d){{0,{SLOTS_A_DAY - 1}}})?$"
 
+# What is set once in a while, apart from what is used every day: Home Assistant shows it under
+# Configuration.
+CONFIG: dict[str, Any] = {"entity_category": "config"}
 DIAGNOSTIC: dict[str, Any] = {"entity_category": "diagnostic"}
 HIDDEN: dict[str, Any] = {"entity_category": "diagnostic", "enabled_by_default": False}
 TEMPERATURE: dict[str, Any] = {
@@ -53,8 +56,11 @@ ENTITIES: dict[str, dict[str, Any]] = {
         "attributes": ["alarms", "alarm_code"],
     },
     "pellets_low": {"p": "binary_sensor", "name": "Pellets", "device_class": "problem"},
-    "schedule": {"p": "switch", "name": "Schedule", "icon": "mdi:calendar-clock"},
-    **{day: {"p": "text", "name": day.capitalize(), "icon": "mdi:calendar-clock"} for day in DAYS},
+    "schedule": {"p": "switch", "name": "Schedule", "icon": "mdi:calendar-clock", **CONFIG},
+    **{
+        day: {"p": "text", "name": day.capitalize(), "icon": "mdi:calendar-clock", **CONFIG}
+        for day in DAYS
+    },
     "panel_link": {
         "p": "binary_sensor",
         "name": "Panel link",
