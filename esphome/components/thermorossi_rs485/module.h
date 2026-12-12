@@ -88,7 +88,6 @@ class Module {
   // the panel read them waits; and whether the panel has read them.
   std::map<int, uint16_t> pending_;
   bool pending_read_{false};
-  std::optional<uint16_t> power_;      // the power level the panel last said, the stove burning
   std::optional<double> delivered_;    // when the panel first read the command in the mailbox
   std::optional<double> last_heard_;   // the panel's last request to the module
   std::optional<double> first_heard_;  // its first since the module started afresh

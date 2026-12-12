@@ -104,7 +104,7 @@ thermorossi-rs485 simulate --port /dev/ttyUSB0 --seconds 120
 
 The simulated panel adopts the module, writes its state into it, obeys on and off and takes the
 levels, the schedule and its switch the module gives: from Home Assistant meanwhile, turn the
-switch on, change the levels (refused while the stove is off) and a day, then turn it off. It ends
+switch on, change the levels and a day, then turn it off. It ends
 with what it saw:
 
 ```text

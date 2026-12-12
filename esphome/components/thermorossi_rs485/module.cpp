@@ -37,10 +37,6 @@ const char *refusal(Command command, const StoveState &state) {
 const char *setting_refusal(const Setting &setting, int value, const StoveState &state) {
   if (!state.panel_link)
     return "the panel does not poll the module";
-  if (!state.power_level)
-    return "the stove's power level is not known yet";
-  if (*state.power_level == 0)
-    return "the stove is off: what the panel does with a level then is not known";
   if (value < setting.lowest || value > setting.highest)
     return "the value is out of range";
   return nullptr;
@@ -61,7 +57,6 @@ void Module::reset_() {
   this->known_.reset();
   this->pending_.clear();
   this->pending_read_ = false;
-  this->power_.reset();
   this->delivered_.reset();
   this->first_heard_.reset();
   this->asked_.reset();
@@ -101,16 +96,11 @@ const char *Module::post_settings_(const std::map<int, uint16_t> &changes) {
   const uint16_t mailbox = this->registers_[MAILBOX];
   if (mailbox != 0 && mailbox != SETTINGS_COMMAND)
     return "another command still waits for the panel";
-  std::map<int, uint16_t> pending = mailbox == SETTINGS_COMMAND ? this->pending_ : std::map<int, uint16_t>{};
+  // Off, the panel says power 0, and gets its 0 back: it keeps its own level.
+  if (mailbox != SETTINGS_COMMAND)
+    this->pending_.clear();
   for (const auto &[reg, value] : changes)
-    pending[reg] = value;
-  if (this->registers_[POWER] == 0 && !pending.count(POWER)) {
-    // Off, the panel says power 0: it gets back the level it last burnt at.
-    if (!this->power_)
-      return "the panel's power level is not known yet: it tells it once the stove burns";
-    pending[POWER] = *this->power_;
-  }
-  this->pending_ = pending;
+    this->pending_[reg] = value;
   this->post_(SETTINGS_COMMAND);
   return nullptr;
 }
@@ -224,8 +214,6 @@ void Module::write_(int start, const std::vector<uint16_t> &values) {
     } else if (reg < REGISTERS) {
       this->registers_[reg] = values[i];
       this->known_[reg] = true;
-      if (reg == POWER && values[i])
-        this->power_ = values[i];
     }
   }
 }

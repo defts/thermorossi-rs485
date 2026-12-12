@@ -186,10 +186,11 @@ def test_a_setting_out_of_range_or_not_a_level_is_refused(setup: Setup, payload:
     assert mailbox(setup.module, 0.6)[1] == 0
 
 
-def test_a_setting_is_refused_while_the_stove_is_off(setup: Setup) -> None:
-    setup.panel_polls(0.0)  # off: the panel says power 0, and would get it back
-    setup.bridge.message(FAN, b"2", retained=False, now=0.5)
-    assert mailbox(setup.module, 0.6)[1] == 0
+def test_off_a_level_goes_for_the_next_start(setup: Setup) -> None:
+    setup.panel_polls(0.0)  # off: the panel says power 0, and keeps its own
+    setup.bridge.message(POWER, b"3", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == SETTINGS_COMMAND
+    assert setup.settings_read(0.7)[12 - 7] == 3
 
 
 def test_a_setting_is_refused_when_the_panel_does_not_poll(setup: Setup) -> None:
@@ -208,7 +209,7 @@ def test_the_schedule_is_turned_off(setup: Setup) -> None:
     setup.bridge.message(SCHEDULE, b"OFF", retained=False, now=0.5)
     assert mailbox(setup.module, 0.6)[1] == SETTINGS_COMMAND
     read = setup.settings_read(0.7)
-    assert (read[0], read[12 - 7]) == (0, 2)  # off: the power level it last burnt at
+    assert (read[0], read[12 - 7]) == (0, 0)  # off: the panel's own 0, which it ignores
 
 
 def test_a_day_goes_to_the_module(setup: Setup) -> None:

@@ -95,7 +95,7 @@ Phases of register 35, the sub-step bit (32) removed:
 | 15 | flame detected | about 2 minutes; 47 for a few seconds. Started still hot, the panel skips 13 and stays here 9 minutes |
 | 14 | burning | 46 for 2 s about every 70 s |
 | 6 | shutting down after burning | 38 for about 20 minutes, then 2 (once 36), then 0 |
-| 4 | shutting down during the start | then 36; the panel can start again from 36 |
+| 4 | shutting down during the start | a few seconds, then 36 for about 22 minutes, the exhaust fan at 2400 rpm; the panel can start again from 36 |
 | 2 | cooling down: the fire out, the exhaust fan stopped, the room fan on | about 8 minutes; the panel can start again from 2 |
 
 The status (module register 6) stays 2, start, until well after the flame: 24 minutes from the
@@ -214,8 +214,10 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
   register 7, power 2 given in register 12; one slot of the schedule was moved by a minute, then
   back. A command that turned the schedule back on left the setpoint it carried; the next one
   took it.
-- **The stove off, the panel writes power 0 in register 12**: a settings command hands back what
-  the module answers there. What the panel does with a 0 is not known.
+- **The stove off, the panel writes power 0 in register 12**, and ignores a 0 handed back: the
+  schedule turned off then on with 0 there, the stove then started at power 2, its level. Off, it
+  takes a level too, for its next start, without writing it back: power 3 and fan 2 given off, it
+  started at 3 and 2.
 - Register 0 was incremented with each command (`0x8001`, `0x8002`, …); whether the panel needs it
   is not known.
 - An off keeps the schedule armed: the stove starts again at its next slot.
@@ -231,7 +233,6 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
 The method and the next trials: [research.md](research.md).
 
 - How to set the clock, if anything does.
-- What the panel does with a setting while the stove is off.
 - Whether register 0 must change for a command to be taken.
 - What the panel does when the module stays silent for long.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can

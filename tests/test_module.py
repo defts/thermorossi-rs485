@@ -244,10 +244,10 @@ def test_settings_the_panel_never_reads_are_cleared() -> None:
     assert settings_read(module, 1.1 + COMMAND_TTL)[12 - 7] == 2
 
 
-def test_a_setting_needs_the_panel_to_poll_the_stove_on_and_a_value_in_range() -> None:
+def test_a_setting_needs_the_panel_to_poll_and_a_value_in_range() -> None:
     polled = StoveState(panel_link="ON", power_level=2)
     assert setting_refusal(Setting.POWER_LEVEL, 3, replace(polled, panel_link="OFF")) is not None
-    assert setting_refusal(Setting.FAN_LEVEL, 2, replace(polled, power_level=0)) is not None
+    assert setting_refusal(Setting.FAN_LEVEL, 2, replace(polled, power_level=0)) is None  # off
     assert setting_refusal(Setting.POWER_LEVEL, 3, polled) is None
     assert setting_refusal(Setting.POWER_LEVEL, 6, polled) is not None
     assert setting_refusal(Setting.FAN_LEVEL, 6, polled) is None
@@ -340,20 +340,12 @@ def test_the_schedule_is_turned_off_in_the_flags() -> None:
     assert settings_read(module, 0.2)[0] == 128
 
 
-def test_off_the_panel_gets_back_the_power_level_it_last_burnt_at() -> None:
-    module = Module()
-    panel_sends_its_settings(module, 0.0)
-    panel_sends_its_settings(module, 1.0, burning=False)
-    assert module.switch_schedule(on=False) is None
-    read = settings_read(module, 1.1)
-    assert (read[0], read[12 - 7]) == (0, 2)
-
-
-def test_off_the_schedule_waits_for_a_power_level_seen_burning() -> None:
+def test_off_the_panel_gets_its_own_power_level_back() -> None:
     module = Module()
     panel_sends_its_settings(module, 0.0, burning=False)
-    assert module.switch_schedule(on=False) is not None
-    assert mailbox(module, 0.1)[1] == 0
+    assert module.switch_schedule(on=False) is None
+    read = settings_read(module, 0.1)
+    assert (read[0], read[12 - 7]) == (0, 0)  # the panel ignores a 0: it keeps its level
 
 
 def test_a_day_and_a_setting_do_not_mix() -> None:

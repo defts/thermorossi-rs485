@@ -89,10 +89,6 @@ def setting_refusal(setting: Setting, value: int, state: StoveState) -> str | No
     """Why `setting` must not be changed to `value` in `state`; None when it can be."""
     if state.panel_link != "ON":
         return "the panel does not poll the module"
-    if state.power_level is None:
-        return "the stove's power level is not known yet"
-    if state.power_level == 0:
-        return "the stove is off: what the panel does with a level then is not known"
     if not setting.lowest <= value <= setting.highest:
         return f"{value} is not within {setting.lowest}-{setting.highest}"
     return None
@@ -118,7 +114,6 @@ class Module:
         # makes the panel read them waits; and whether the panel has read them.
         self._pending: dict[int, int] = {}
         self._pending_read = False
-        self._power: int | None = None  # the power level the panel last said, the stove burning
         self._delivered: float | None = None
         self._last_heard: float | None = None
         self._first_heard: float | None = None
@@ -133,7 +128,6 @@ class Module:
         self._known = set()
         self._pending = {}
         self._pending_read = False
-        self._power = None
         self._delivered = None
         self._first_heard = None
         self._asked = None
@@ -176,13 +170,8 @@ class Module:
         mailbox = self._registers[MAILBOX]
         if mailbox not in (0, SETTINGS_COMMAND):
             return "another command still waits for the panel"
-        pending = {**(self._pending if mailbox == SETTINGS_COMMAND else {}), **changes}
-        if not self._registers[POWER] and POWER not in pending:
-            # Off, the panel says power 0: it gets back the level it last burnt at.
-            if self._power is None:
-                return "the panel's power level is not known yet: it tells it once the stove burns"
-            pending[POWER] = self._power
-        self._pending = pending
+        # Off, the panel says power 0, and gets its 0 back: it keeps its own level.
+        self._pending = {**(self._pending if mailbox == SETTINGS_COMMAND else {}), **changes}
         self._post(SETTINGS_COMMAND)
         return None
 
@@ -282,8 +271,6 @@ class Module:
             elif register < REGISTERS:
                 self._registers[register] = value
                 self._known.add(register)
-                if register == POWER and value:
-                    self._power = value
 
     def _taken(self) -> bool:
         return self._registers[MAILBOX] not in READS or self._pending_read

@@ -41,13 +41,7 @@ resistor) for a few seconds, watching the panel's display. If it holds above 7.5
 does not flicker, an ESP32 can run from it through a small switching regulator: with its Wi-Fi
 on, an ESP32 draws around 100 mA at 3.3 V, about 50 mA from 8 V, and three times that in peaks.
 
-### 4. Settings while the stove is off
-
-Off, the panel writes 0 in register 12: the module would give it back with any setting, so it
-refuses them. Change the fan level, then the power level, the stove off: does the panel
-take them, and does the power level it starts at next change? Check it at the next start.
-
-### 5. The clock (stove off, someone at the panel)
+### 4. The clock (stove off, someone at the panel)
 
 No code of the sweeps made the panel read register 22 or change its clock, and the official
 module's page has no clock either: perhaps nothing sets it. Blind sweeps are over: `0x8601`
@@ -65,6 +59,8 @@ few minutes ahead; or listen to an official iControl module.
 - `0x0002` makes the panel read registers 24-65 and take the schedule: one slot moved by a minute,
   then back.
 - Register 7 through `0x0001`, the stove off: the schedule turned off, then on again.
+- Settings the stove off: a 0 in register 12 is ignored (it started at its own power 2 after);
+  power 3 and fan 2 are taken for the next start (it started at 3 and 2).
 - Bit 15 of register 0 cleared makes the panel write all its registers again.
 - Register 3 is the panel's, and register 2 the module's: no value in either changed anything.
 - Codes `0xnn03` and `0xnn00` in register 1 (`nn` from `0x00` to `0xFF`, `0xA5` skipped), the

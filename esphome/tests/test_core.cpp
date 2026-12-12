@@ -464,14 +464,14 @@ void settings_the_panel_never_reads_are_cleared() {
   CHECK(settings_read(module, 6.1).at(12 - 7) == 2);
 }
 
-void a_setting_needs_the_panel_to_poll_the_stove_on_and_a_value_in_range() {
+void a_setting_needs_the_panel_to_poll_and_a_value_in_range() {
   StoveState polled;
   polled.panel_link = true;
   polled.power_level = 2;
   StoveState off = polled;
   off.power_level = 0;
   CHECK(setting_refusal(POWER_LEVEL, 3, StoveState{}) != nullptr);
-  CHECK(setting_refusal(FAN_LEVEL, 2, off) != nullptr);
+  CHECK(setting_refusal(FAN_LEVEL, 2, off) == nullptr);
   CHECK(setting_refusal(POWER_LEVEL, 3, polled) == nullptr);
   CHECK(setting_refusal(POWER_LEVEL, 6, polled) != nullptr);
   CHECK(setting_refusal(FAN_LEVEL, 6, polled) == nullptr);
@@ -584,20 +584,12 @@ void the_schedule_is_turned_off_in_the_flags() {
   CHECK(settings_read(module, 0.2).at(0) == 128);
 }
 
-void off_the_panel_gets_back_the_power_level_it_last_burnt_at() {
-  Module module;
-  panel_sends_its_settings(module, 0.0);
-  panel_sends_its_settings(module, 1.0, false);
-  CHECK(module.switch_schedule(false) == nullptr);
-  const Values read = settings_read(module, 1.1);
-  CHECK(read.at(0) == 0 && read.at(12 - 7) == 2);
-}
-
-void off_the_schedule_waits_for_a_power_level_seen_burning() {
+void off_the_panel_gets_its_own_power_level_back() {
   Module module;
   panel_sends_its_settings(module, 0.0, false);
-  CHECK(module.switch_schedule(false) != nullptr);
-  CHECK(mailbox(module, 0.1).at(1) == 0);
+  CHECK(module.switch_schedule(false) == nullptr);
+  const Values read = settings_read(module, 0.1);
+  CHECK(read.at(0) == 0 && read.at(12 - 7) == 0);  // the panel ignores a 0: it keeps its level
 }
 
 void a_day_and_a_setting_do_not_mix() {
@@ -807,7 +799,7 @@ const Test TESTS[] = {
     TEST(after_a_long_silence_a_setting_waits_for_the_panel_settings_again),
     TEST(a_setting_does_not_replace_on_or_off),
     TEST(settings_the_panel_never_reads_are_cleared),
-    TEST(a_setting_needs_the_panel_to_poll_the_stove_on_and_a_value_in_range),
+    TEST(a_setting_needs_the_panel_to_poll_and_a_value_in_range),
     TEST(without_the_schedule_the_module_asks_for_it),
     TEST(the_module_asks_again_if_the_panel_did_not_answer),
     TEST(no_question_when_the_schedule_comes_first),
@@ -819,8 +811,7 @@ const Test TESTS[] = {
     TEST(once_the_panel_read_the_week_the_module_asks_for_it_back),
     TEST(no_day_before_the_panel_sent_its_schedule),
     TEST(the_schedule_is_turned_off_in_the_flags),
-    TEST(off_the_panel_gets_back_the_power_level_it_last_burnt_at),
-    TEST(off_the_schedule_waits_for_a_power_level_seen_burning),
+    TEST(off_the_panel_gets_its_own_power_level_back),
     TEST(a_day_and_a_setting_do_not_mix),
     TEST(the_link_drops_when_the_panel_stops_polling),
     TEST(a_long_silence_of_the_board_does_not_count_as_auger_time),

@@ -24,7 +24,7 @@ Main entities:
 | `status` | sensor, enum | Status | `off`, `starting`, `working`, `waiting_to_start`, `temperature_reached`, `no_schedule`, `waiting_for_schedule`, `alarm`, `summer_shutdown` | module reg 6 |
 | `phase` | sensor, enum | Phase | `off` (the fire out, the fans perhaps still cooling the stove), `igniting`, `burning`, `shutting_down`: what the fire does | board reg 35 |
 | `flue_gas_temperature` | sensor, °C | Flue gas temperature | | module reg 21 |
-| `power_level` | number, 1-5 | Power level | the power level the stove burns at; unknown when off; sets it | module reg 12 |
+| `power_level` | number, 1-5 | Power level | the power level the stove burns at; unknown when off; sets it, off for the next start | module reg 12 |
 | `fan_level` | number, 1-6 | Fan level | the room fan's level; sets it | module reg 13 |
 | `setpoint` | sensor, °C | Setpoint | the panel's temperature setpoint | module reg 15 |
 | `alarm` | binary sensor, problem | Alarm | on with any alarm bit or status 8; attributes `alarms` (names), `alarm_code` | module reg 6, 8, 9 |
@@ -70,12 +70,11 @@ days the **schedule** command (`0x0002`): the panel then reads the module's regi
 
 - **Refused** while the panel does not poll the module (`panel_link` off): it would never be read.
 - **Refused** to turn on while the fire is shutting down (`phase` = `shutting_down`).
-- **A level is refused** outside its range, not whole, or while the stove is off: off, the panel
-  says power level 0, and what it does with a level then is not known.
-- **The schedule switch is refused** while the stove is off if the module has not seen it burn
-  since it started: off, the panel says power level 0, and the module gives it back the level it
-  last burnt at. A level changed at the panel while the stove is off is not seen, and the switch
-  puts the old one back.
+- **A level is refused** outside its range, or not whole.
+- **Off, a level goes for the next start**: the panel takes it, but shows it only once it starts
+  (power level unknown, the old fan level until then).
+- **The schedule switch works on or off.** Off, the panel says power level 0 and gets its 0 back:
+  it ignores it, and keeps its own level.
 - **A day is refused** when its slots cannot be: more than 3, not `HH:MM-HH:MM`, one not ending
   after it starts (a slot ends the same day, by 23:59), or one starting before the one before
   ends.
