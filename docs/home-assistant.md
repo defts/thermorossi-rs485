@@ -91,7 +91,7 @@ days the **schedule** command (`0x0002`): the panel then reads the module's regi
   command. The panel pushes its whole state (registers 1-24) whenever a temperature changes: that
   must not wipe a command not read yet, nor ever put one in.
 - Once the panel has read the command, the module clears its mailbox as soon as the panel writes
-  register 1 back to 0, or 5 s after that first read. A command the panel ignores (off while
+  register 1 back to 0, or 15 s after that first read. A command the panel ignores (off while
   already off) can then not fire later.
 - When the panel comes back after more than 10 s without polling, the module starts afresh, as at
   power-on: a command it never read is dropped.

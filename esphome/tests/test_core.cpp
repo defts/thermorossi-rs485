@@ -258,9 +258,9 @@ void the_panel_does_not_wipe_a_command_it_has_not_read() {
 void a_command_the_panel_ignores_is_cleared() {
   Module module;
   module.send(Command::OFF);
-  mailbox(module, 10.0);
-  CHECK(mailbox(module, 14.9).at(1) == 0xA500);
-  CHECK(mailbox(module, 15.0).at(1) == 0);
+  for (int second = 10; second < 10 + static_cast<int>(COMMAND_TTL); second++)
+    CHECK(mailbox(module, second).at(1) == 0xA500);
+  CHECK(mailbox(module, 10.0 + COMMAND_TTL).at(1) == 0);
 }
 
 void a_new_command_replaces_one_still_waiting() {
@@ -268,9 +268,9 @@ void a_new_command_replaces_one_still_waiting() {
   module.send(Command::ON);
   CHECK(mailbox(module, 0.0).at(1) == 0x5A00);
   module.send(Command::OFF);  // the delay starts again at the panel's next read
-  CHECK(mailbox(module, 6.0).at(1) == 0xA500);
-  CHECK(mailbox(module, 10.9).at(1) == 0xA500);
-  CHECK(mailbox(module, 11.0).at(1) == 0);
+  for (int second = 6; second < 6 + static_cast<int>(COMMAND_TTL); second++)
+    CHECK(mailbox(module, second).at(1) == 0xA500);
+  CHECK(mailbox(module, 6.0 + COMMAND_TTL).at(1) == 0);
 }
 
 void the_panel_state_is_kept_and_read_back() {
@@ -459,9 +459,10 @@ void settings_the_panel_never_reads_are_cleared() {
   Module module;
   panel_sends_its_settings(module, 0.0);
   module.change(POWER_LEVEL, 3);
-  mailbox(module, 1.0);
-  CHECK(mailbox(module, 6.0).at(1) == 0);
-  CHECK(settings_read(module, 6.1).at(12 - 7) == 2);
+  for (int second = 1; second < 1 + static_cast<int>(COMMAND_TTL); second++)
+    mailbox(module, second);
+  CHECK(mailbox(module, 1.0 + COMMAND_TTL).at(1) == 0);
+  CHECK(settings_read(module, 1.1 + COMMAND_TTL).at(12 - 7) == 2);
 }
 
 void a_setting_needs_the_panel_to_poll_and_a_value_in_range() {

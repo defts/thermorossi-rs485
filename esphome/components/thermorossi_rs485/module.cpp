@@ -12,8 +12,6 @@ constexpr int COUNTER = 0, MAILBOX = 1, MODEL = 3;
 constexpr uint16_t COUNTER_BASE = 0x8000;
 // What a fresh official module answers: enough for the panel to adopt it.
 constexpr uint16_t FRESH_FLAGS = 0x2006;
-// A command the panel read but did not clear is cleared this long after.
-constexpr double COMMAND_TTL = 5.0;
 
 // The registers the panel reads after `command`: the first, and how many; {0, 0} for none.
 std::pair<int, int> reads(uint16_t command) {

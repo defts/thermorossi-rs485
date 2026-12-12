@@ -28,8 +28,9 @@ COUNTER, MAILBOX, MODEL = 0, 1, 3
 COUNTER_BASE = 0x8000
 # What a fresh official module answers: enough for the panel to adopt it.
 FRESH_FLAGS = 0x2006
-# A command the panel read but did not clear is cleared this long after.
-COMMAND_TTL = 5.0
+# A command the panel read but did not clear is cleared this long after. The stove off, the panel
+# has taken up to 7 s to read the registers of a command.
+COMMAND_TTL = 15.0
 # Polled this long without the schedule, the module asks the panel for all its registers: long
 # enough for the panel to send them on its own after adopting the module at its power-on.
 ASK_AFTER = 5.0

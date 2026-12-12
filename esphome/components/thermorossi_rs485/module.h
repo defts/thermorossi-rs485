@@ -24,6 +24,10 @@ constexpr uint16_t SETTINGS_COMMAND = 0x0001, SCHEDULE_COMMAND = 0x0002;
 constexpr int SETTINGS_FIRST = 7, SETTINGS_COUNT = 9;
 constexpr uint16_t SCHEDULE_ON = 1;  // bit 0 of the flags
 
+// A command the panel read but did not clear is cleared this long after. The stove off, the panel
+// has taken up to 7 s to read the registers of a command.
+constexpr double COMMAND_TTL = 15.0;
+
 // Polled this long without the schedule, the module asks the panel for all its registers.
 constexpr double ASK_AFTER = 5.0;
 constexpr double ASK_AGAIN = 60.0;

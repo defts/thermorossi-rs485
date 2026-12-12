@@ -161,16 +161,16 @@ values in *Seen* were checked on this stove, the others come from there.
 | 0 | handshake | bit 15: the module holds the panel's registers ([above](#registers-0-2-and-3)) | `0x8000` |
 | 1 | command mailbox | [see below](#commands) | |
 | 2 | the module's, kept by the panel | | 0 |
-| 3 | model flags | the panel writes `0x2000` (bit 13: Wi-Fi) | `0x2000` |
+| 3 | model flags | what the stove has, from the panel: bit 13 Wi-Fi, bit 6 room control (official module's page) | `0x2000`: Wi-Fi only |
 | 4, 5 | firmware versions (official module's page) | | 0; 1884 and 1884 after the info command |
 | 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 3, 7 |
-| 7 | flags | bit 0 schedule enabled, the module can set it; bit 6 room control, bit 7 eco | 1 off, 129 burning, 0 schedule disabled |
+| 7 | flags | bit 0 schedule enabled, the module can set it; bit 6 room control, refused by a panel without it (register 3); bit 7 set while burning | 1 off, 129 burning, 0 schedule disabled |
 | 8, 9 | alarms (bits 0-15, 16-31) | see below | 0 |
 | 10 | pellets | 0 OK, else low | 0 |
 | 12 | power level | 0 off, 1-5; the module can set it | 0, 2, 3 |
 | 13 | room fan level | 1-6; the module can set it | 1, 2 |
 | 15 | temperature setpoint | °C = value × 0.25 − 18; the module can set it, this stove's display (no room probe) does not offer it | 156, 160 |
-| 16 | room temperature (room control) | same encoding; 0 without a probe | 0 |
+| 16 | room temperature (room control) | same encoding; 0 without a probe | 0; never read by a panel without room control |
 | 17-20 | water probes | 99 on an air stove | 99 |
 | 21 | flue gas temperature | °C | 31 to 35 cold |
 | 22 | clock | day × 2048 + hour × 64 + minute, day 0 = Monday | checked against the date |
@@ -199,7 +199,7 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
 |---|---|---|
 | on | `0x5A00` | status 2 (start) at power 2 within 2 s |
 | off | `0xA500` | status 7 (wait time, schedule kept) within 3 s; nothing visible if already off |
-| settings | `0x0001` | the panel reads registers 7-15 of the module within 2 s, sometimes twice, and takes the flags (7: the schedule on or off), the power level (12), the fan level (13) and the setpoint (15) in them |
+| settings | `0x0001` | the panel reads registers 7-15 of the module, sometimes twice, within 0.5 to 7 s (the longest the stove off), and takes the flags (7: the schedule on or off), the power level (12), the fan level (13) and the setpoint (15) in them |
 | schedule | `0x0002` | the panel reads registers 24-65 of the module within a second and takes the schedule in them |
 | **never send** | `0x86nn`, `0x87nn` | `0x8600` to `0x8803`, the stove burning: the panel wrote registers 4, 5 and 23, and the power board's version in the firmware strings; with registers 1-24, 422 in register 22 until the next minute, and 99 in register 24 until it writes all its registers again. `0x8601`, the stove off: besides, it turned its schedule off and its setpoint to 0, its fan level to 0 then back to 1 |
 
@@ -233,6 +233,7 @@ The panel reads the module's registers 0-3 and runs the command it finds in regi
 The method and the next trials: [research.md](research.md).
 
 - How to set the clock, if anything does.
+- Whether the panel takes settings while shutting down: one, in phase 36, was not read within 7 s.
 - Whether register 0 must change for a command to be taken.
 - What the panel does when the module stays silent for long.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can

@@ -71,8 +71,8 @@ def test_the_panel_does_not_wipe_a_command_it_has_not_read() -> None:
 def test_a_command_the_panel_ignores_is_cleared() -> None:
     module = Module()
     module.send(Command.OFF)
-    mailbox(module, 10.0)
-    assert mailbox(module, 10.0 + COMMAND_TTL - 0.1)[1] == 0xA500
+    for second in range(10, 10 + int(COMMAND_TTL)):
+        assert mailbox(module, second)[1] == 0xA500
     assert mailbox(module, 10.0 + COMMAND_TTL)[1] == 0
 
 
@@ -239,7 +239,8 @@ def test_settings_the_panel_never_reads_are_cleared() -> None:
     module = Module()
     panel_sends_its_settings(module, 0.0)
     module.change(Setting.POWER_LEVEL, 3)
-    mailbox(module, 1.0)
+    for second in range(1, 1 + int(COMMAND_TTL)):
+        mailbox(module, second)
     assert mailbox(module, 1.0 + COMMAND_TTL)[1] == 0
     assert settings_read(module, 1.1 + COMMAND_TTL)[12 - 7] == 2
 

@@ -59,6 +59,8 @@ few minutes ahead; or listen to an official iControl module.
 - `0x0002` makes the panel read registers 24-65 and take the schedule: one slot moved by a minute,
   then back.
 - Register 7 through `0x0001`, the stove off: the schedule turned off, then on again.
+- Room control (register 7, bit 6) set by the module, the stove off: cleared by the panel, and
+  register 16 never read. Register 3 says this stove has no room control.
 - Settings the stove off: a 0 in register 12 is ignored (it started at its own power 2 after);
   power 3 and fan 2 are taken for the next start (it started at 3 and 2).
 - Bit 15 of register 0 cleared makes the panel write all its registers again.
