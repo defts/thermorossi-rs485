@@ -92,10 +92,14 @@ Phases of register 35, the sub-step bit (32) removed:
 | 0 | off | |
 | 12 | start | about 10 s |
 | 13 | igniter on | 7.5 minutes |
-| 15 | flame detected | about 2 minutes; 47 for a few seconds |
+| 15 | flame detected | about 2 minutes; 47 for a few seconds. Started still hot, the panel skips 13 and stays here 9 minutes |
 | 14 | burning | 46 for 2 s about every 70 s |
-| 6 | shutting down after burning | 38 for about 20 minutes, then 36, then 0 |
+| 6 | shutting down after burning | 38 for about 20 minutes, then 2 (once 36), then 0 |
 | 4 | shutting down during the start | then 36; the panel can start again from 36 |
+| 2 | cooling down: the fire out, the exhaust fan stopped, the room fan on | about 8 minutes; the panel can start again from 2 |
+
+The status (module register 6) stays 2, start, until well after the flame: 24 minutes from the
+command on a stove started still hot.
 
 ## The panel and the Wi-Fi module
 
@@ -108,6 +112,18 @@ does not ask again until the next power-on.
 Answering with register 0 = `0x8000` and register 3 = `0x2006` (registers 1 and 2 at 0) is enough:
 the panel adopts the module at once. Once adopted, the module is polled for good: restarts of the
 module of a second or two went unnoticed. Longer silences have not been tried.
+
+### Registers 0, 2 and 3
+
+- **Register 0 is a handshake.** The panel writes `0x8000` into it at detection. A module that
+  clears bit 15 (`0x0000` and `0x4000` tried) asks for everything again: within a few seconds the
+  panel writes registers 128-176 and 0-65 (each twice), register 0 back to `0x8000` with them.
+  The other bits change nothing (0 to 14 tried, bit 15 set).
+- **Register 2 is the module's.** The panel keeps what it reads there and writes it back with
+  registers 1-24. Values 1, `0x0100`, `0x8000` and 3 showed no other effect.
+- **Register 3 is the panel's.** It writes `0x2000` into it at detection and again whenever it
+  reads anything else. No value the module put there changed what the panel does (every bit tried,
+  with register 0 asking for everything or not).
 
 ### Timing
 
@@ -134,7 +150,7 @@ Then, while the module answers:
 | write registers 1-24 | whenever one of them changes, flue gas temperature included |
 
 Most of the schedule (registers 25-65; 24 also comes with 1-24) and the firmware strings are
-written only at detection: a module that restarts later does not get them again.
+written only at detection, or when the module asks for them through register 0.
 
 The register map is the one the official module serves over HTTP (see
 [thermorossi-ha](https://github.com/notarobot63/thermorossi-ha/blob/master/WINET_API.md)); the
@@ -142,20 +158,23 @@ values in *Seen* were checked on this stove, the others come from there.
 
 | Reg | Meaning | Encoding | Seen |
 |---|---|---|---|
-| 0 | command counter | `0x8000` + n | |
-| 1 | command mailbox | see below | |
+| 0 | handshake | bit 15: the module holds the panel's registers ([above](#registers-0-2-and-3)) | `0x8000` |
+| 1 | command mailbox | [see below](#commands) | |
+| 2 | the module's, kept by the panel | | 0 |
 | 3 | model flags | the panel writes `0x2000` (bit 13: Wi-Fi) | `0x2000` |
-| 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 7 |
+| 4, 5 | firmware versions (official module's page) | | 0; 1884 and 1884 after the info command |
+| 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 3, 7 |
 | 7 | flags | bit 0 schedule enabled, bit 6 room control, bit 7 eco | 1 off, 129 starting, 0 schedule disabled |
 | 8, 9 | alarms (bits 0-15, 16-31) | see below | 0 |
 | 10 | pellets | 0 OK, else low | 0 |
-| 12 | power level | 0 off, 1-5 | 0, 2 |
-| 13 | room fan level | 1-6 | 1 |
-| 15 | temperature setpoint | °C = value × 0.25 − 18 | 160 (22 °C) |
+| 12 | power level | 0 off, 1-5; the module can set it | 0, 2, 3 |
+| 13 | room fan level | 1-6; the module can set it | 1, 2 |
+| 15 | temperature setpoint | °C = value × 0.25 − 18; the module can set it, this stove's display (no room probe) does not offer it | 156, 160 |
 | 16 | room temperature (room control) | same encoding; 0 without a probe | 0 |
 | 17-20 | water probes | 99 on an air stove | 99 |
 | 21 | flue gas temperature | °C | 31 to 35 cold |
 | 22 | clock | day × 2048 + hour × 64 + minute, day 0 = Monday | checked against the date |
+| 23 | unknown | | 0; 44-45 after the info command |
 | 24-65 | weekly schedule | 6 registers a day from Monday: three (on, off) slots, each `hour << 8 \| minute`; 0, 0 unused | |
 
 Alarm bits (registers 8 and 9, from the official module's page; none seen yet):
@@ -174,30 +193,42 @@ Alarm bits (registers 8 and 9, from the official module's page; none seen yet):
 
 ### Commands
 
-The panel reads the module's registers 0-3 and runs the command it finds in register 1. When the
-command changes its state, it writes registers 1-24 back, register 1 at 0.
+The panel reads the module's registers 0-3 and runs the command it finds in register 1.
 
 | Command | Register 1 | Seen |
 |---|---|---|
 | on | `0x5A00` | status 2 (start) at power 2 within 2 s |
 | off | `0xA500` | status 7 (wait time, schedule kept) within 3 s; nothing visible if already off |
+| settings | `0x0001` | the panel reads registers 7-15 of the module within 2 s, sometimes twice, and takes the power level (12), the fan level (13) and the setpoint (15) in them |
+| schedule | `0x0002` | the panel reads registers 24-65 of the module within a second and takes the schedule in them |
+| info | `0x86nn` or `0x87nn` (not told apart) | the panel writes registers 4, 5 and 23, and the power board's version in the firmware strings; with registers 1-24, 422 in register 22 until the next minute, and 99 in register 24 until it writes all its registers again |
 
-- **A command that changes nothing stays in the mailbox.** After an off sent to a stove already
-  off, the panel wrote nothing back and register 1 kept `0xA500`. Whether the panel would run it
-  later, at the next start of its schedule, is not known: the module must clear it itself.
-- Register 0 was incremented with each command (`0x8001`, `0x8002`, …), as the official module
-  does; whether the panel needs it is not known.
+- **The panel writes registers 1-24 back, register 1 at 0, whenever one of them changes**: after
+  a command that changes its state, and as the flue gas temperature moves. A command is thus
+  cleared within seconds while the stove burns, whether the panel ran it or not.
+- **A command that changes nothing stays in the mailbox** when nothing else changes: after an off
+  sent to a stove already off, register 1 kept `0xA500`. The module must clear it itself.
+- **Settings and schedule:** the module answers the panel's own values but for the ones that
+  change. Power, fan and setpoint were each changed while burning, then all three back in one
+  command; one slot of the schedule was moved by a minute, the stove off, then back. What the
+  panel does with another register 7 (its flags, the schedule's among them) is not known. The
+  stove off, the panel writes power 0 in register 12, and a settings command would hand it back:
+  not tried.
+- Register 0 was incremented with each command (`0x8001`, `0x8002`, …); whether the panel needs it
+  is not known.
 - An off keeps the schedule armed: the stove starts again at its next slot.
+- No other code made the panel read anything, or changed anything seen: `0xnn03` and `0xnn00`
+  (`nn` from `0x00` to `0xFF`, `0xA5nn` skipped), register 2 at 3, the stove burning; `0x0003` to
+  `0x00FF`, register 2 at 0, the stove off. The clock stayed as it was.
 
 ## Open questions
 
 The method and the next trials: [research.md](research.md).
 
-- How the module passes a power level, a fan level or a setpoint: the official module accepts them
-  (HTTP registers 12, 13, 15), but the panel only reads registers 0-3.
+- How to set the clock.
+- What the panel does with a setting while the stove is off.
 - Whether register 0 must change for a command to be taken.
 - What the panel does when the module stays silent for long.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
-- How to set the clock and the schedule.
 - The unknown board registers, and the alarms.
