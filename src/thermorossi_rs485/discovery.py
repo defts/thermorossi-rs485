@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import __version__
+from .module import Setting
 from .stove import PHASE_OPTIONS, STATUS_OPTIONS
 
 PREFIX = "homeassistant"
@@ -27,16 +28,18 @@ ENTITIES: dict[str, dict[str, Any]] = {
     "phase": {"p": "sensor", "name": "Phase", "device_class": "enum", "options": PHASE_OPTIONS},
     "flue_gas_temperature": {"p": "sensor", "name": "Flue gas temperature", **TEMPERATURE},
     "power_level": {
-        "p": "sensor",
+        "p": "number",
         "name": "Power level",
-        "state_class": "measurement",
         "icon": "mdi:fire",
+        "min": Setting.POWER_LEVEL.lowest,
+        "max": Setting.POWER_LEVEL.highest,
     },
     "fan_level": {
-        "p": "sensor",
+        "p": "number",
         "name": "Fan level",
-        "state_class": "measurement",
         "icon": "mdi:fan",
+        "min": Setting.FAN_LEVEL.lowest,
+        "max": Setting.FAN_LEVEL.highest,
     },
     "setpoint": {"p": "sensor", "name": "Setpoint", **TEMPERATURE},
     "alarm": {
@@ -103,7 +106,12 @@ def discovery(topic: str, object_id: str, name: str) -> dict[str, Any]:
     for key, entity in ENTITIES.items():
         config = {k: v for k, v in entity.items() if k != "attributes"}
         config["unique_id"] = f"{object_id}_{key}"
-        config["value_template"] = f"{{{{ value_json.{key} }}}}"
+        if entity["p"] == "number":
+            # 0 when the stove is off, outside the range: a number takes "None" as unknown.
+            config["value_template"] = f"{{{{ value_json.{key} or None }}}}"
+            config["command_topic"] = f"{topic}/{key}/set"
+        else:
+            config["value_template"] = f"{{{{ value_json.{key} }}}}"
         if "attributes" in entity:
             pairs = ", ".join(f"'{a}': value_json.{a}" for a in entity["attributes"])
             config["json_attributes_topic"] = f"{topic}/state"

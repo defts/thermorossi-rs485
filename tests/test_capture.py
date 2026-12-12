@@ -5,7 +5,14 @@ import pytest
 from fakes import fixture
 
 from thermorossi_rs485.capture import anonymise, read_capture, replay, write_capture
-from thermorossi_rs485.modbus import FrameParser, Kind, read_request, with_crc, write_request
+from thermorossi_rs485.modbus import (
+    FrameParser,
+    Kind,
+    read_request,
+    read_response,
+    with_crc,
+    write_request,
+)
 from thermorossi_rs485.stove import Stove
 
 (read_frame,) = FrameParser().feed(read_request(66, 0, 4))  # the panel's poll keeps the link
@@ -52,6 +59,13 @@ def test_anonymising_moves_the_clock_and_replaces_the_schedule() -> None:
     assert state.stove_clock == "Mon 12:01"
     assert state.week is not None
     assert state.week["wednesday"] == [["06:30", "09:00"], ["17:30", "22:00"]]
+
+
+def test_anonymising_replaces_the_schedule_the_panel_reads_too() -> None:
+    schedule = [7 << 8, 7 << 8 | 30, 12 << 8, 14 << 8, 20 << 8, 23 << 8] * 7
+    chunks = [(0.0, read_request(66, 24, 42)), (0.01, read_response(66, schedule))]
+    _, (_, answer) = anonymise(chunks)
+    assert answer == read_response(66, [0x061E, 0x0900, 0x111E, 0x1600, 0, 0] * 7)
 
 
 @pytest.mark.parametrize("name", ["adoption.txt", "on-off.txt", "burning.txt"])

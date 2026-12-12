@@ -8,7 +8,7 @@ from esphome.components import uart
 from esphome.const import CONF_DISABLED_BY_DEFAULT, CONF_TIME_ID
 
 DEPENDENCIES = ["uart"]
-AUTO_LOAD = ["binary_sensor", "sensor", "switch", "text_sensor"]
+AUTO_LOAD = ["binary_sensor", "number", "sensor", "switch", "text_sensor"]
 
 CONF_THERMOROSSI_RS485_ID = "thermorossi_rs485_id"
 

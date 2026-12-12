@@ -13,13 +13,24 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from .discovery import PREFIX, discovery, discovery_topic
-from .module import Command, Module, refusal
+from .module import Command, Module, Setting, refusal, setting_refusal
 from .stove import Stove
 
 log = logging.getLogger(__name__)
 
 # Changes to these are published at once; the rest at most every SLOW seconds.
-URGENT = ("stove", "status", "phase", "alarm", "alarms", "pellets_low", "panel_link", "schedule")
+URGENT = (
+    "stove",
+    "status",
+    "phase",
+    "power_level",
+    "fan_level",
+    "alarm",
+    "alarms",
+    "pellets_low",
+    "panel_link",
+    "schedule",
+)
 SLOW = 10.0
 HA_STATUS = f"{PREFIX}/status"
 
@@ -64,9 +75,14 @@ class Bridge:
     def command_topic(self) -> str:
         return f"{self._topic}/stove/set"
 
+    def setting_topic(self, setting: Setting) -> str:
+        return f"{self._topic}/{setting.key}/set"
+
     def connected(self) -> None:
         """The broker accepted the connection: announce the stove, listen for commands."""
         self._mqtt.subscribe(self.command_topic)
+        for setting in Setting:
+            self._mqtt.subscribe(self.setting_topic(setting))
         self._mqtt.subscribe(HA_STATUS)
         self._announce()
         self._mqtt.publish(self.availability_topic, "online", retain=True)
@@ -89,10 +105,14 @@ class Bridge:
                 self._announce()
                 self._republish.set()
             return
-        if topic != self.command_topic:
+        setting = next((s for s in Setting if topic == self.setting_topic(s)), None)
+        if topic != self.command_topic and setting is None:
             return
         if retained:
             log.warning("retained command %r on %s ignored: clear it from the broker", text, topic)
+            return
+        if setting is not None:
+            self._change(setting, text, now)
             return
         try:
             command = Command[text.upper()]
@@ -104,6 +124,21 @@ class Bridge:
             log.warning("%s refused: %s", command.name.lower(), reason)
             return
         self._module.send(command)
+
+    def _change(self, setting: Setting, text: str, now: float) -> None:
+        try:
+            value = float(text)
+        except ValueError:
+            log.warning("%s: %r is not a number", setting.label, text)
+            return
+        if not value.is_integer():
+            log.warning("%s: %r is not a whole number", setting.label, text)
+            return
+        reason = setting_refusal(setting, int(value), self._stove.state(now))
+        if reason is None:
+            reason = self._module.change(setting, int(value))
+        if reason is not None:
+            log.warning("%s %s refused: %s", setting.label, text, reason)
 
     def tick(self, now: float) -> None:
         """Publish the state if it changed: at once for what matters, slowly for the rest."""

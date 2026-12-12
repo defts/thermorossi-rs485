@@ -1,8 +1,9 @@
 """A stand-in for the stove's panel, to try a module on the bench, without a stove.
 
 It polls the module at address 66 as the real panel does (docs/protocol.md); once it has adopted
-it, it writes its state into it and obeys on and off. It only talks to address 66, and only on a
-silent bus: it gives up if it hears anything before its first poll, a real panel for one.
+it, it writes its state into it, obeys on and off, and takes the power and fan levels the module
+gives. It only talks to address 66, and only on a silent bus: it gives up if it hears anything
+before its first poll, a real panel for one.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from collections.abc import Callable
 from .link import Port
 from .modbus import Frame, FrameParser, Kind, read_request, write_request
 from .module import Command
-from .stove import MODULE
+from .stove import FAN, MODULE, POWER
 
 log = logging.getLogger(__name__)
 
@@ -25,8 +26,11 @@ LISTEN = 1.0
 FIRMWARE = "Panel simulator"
 BOARD_VERSION = "no board"
 
-# Statuses, from docs/protocol.md.
-OFF, STARTING = 7, 2
+# From docs/protocol.md, not from the module: the simulator checks the module against them.
+OFF, STARTING = 7, 2  # statuses
+SETTINGS_COMMAND = 0x0001
+SETTINGS_START, SETTINGS_COUNT = 7, 9  # the registers the panel then reads
+POWER_LEVELS, FAN_LEVELS = range(1, 6), range(1, 7)
 
 
 class BusBusyError(OSError):
@@ -38,7 +42,8 @@ class Panel:
 
     def __init__(self) -> None:
         self.status = OFF
-        self.power = 0
+        self.power_level = 2  # the level it burns at once on
+        self.fan_level = 1
         self.flue_gas = 30
         self.clock = 12 * 64  # Monday 12:00
         self.adopted = False
@@ -57,6 +62,11 @@ class Panel:
             log.info("module adopted")
             return [self._firmware(), write_request(MODULE, 0, self._state(66))]
         mailbox = answer.values[1]
+        if mailbox == SETTINGS_COMMAND:
+            return [self.settings_request()]
+        return self._run(mailbox)
+
+    def _run(self, mailbox: int) -> list[bytes]:
         if mailbox == 0:
             return []
         try:
@@ -66,11 +76,31 @@ class Panel:
             return []
         self.commands.append(command)
         before = self.status
-        self.status, self.power = (STARTING, 2) if command is Command.ON else (OFF, 0)
+        self.status = STARTING if command is Command.ON else OFF
         log.info("command %s: status %d", command.name.lower(), self.status)
         if self.status == before:
             return []  # nothing changed: the real panel writes nothing back
-        return [write_request(MODULE, 1, self._state(25)[1:])]
+        return [self._state_write()]
+
+    def settings_request(self) -> bytes:
+        return read_request(MODULE, SETTINGS_START, SETTINGS_COUNT)
+
+    def on_reply(self, request: bytes, reply: Frame | None) -> list[bytes]:
+        """What the panel writes after the module answered `reply` to `request`."""
+        if request != self.settings_request() or reply is None:
+            return []
+        if reply.kind is not Kind.READ_RESPONSE or len(reply.values) != SETTINGS_COUNT:
+            return []
+        power, fan = (reply.values[r - SETTINGS_START] for r in (POWER, FAN))
+        if power in POWER_LEVELS:
+            self.power_level = power
+        if fan in FAN_LEVELS:
+            self.fan_level = fan
+        log.info("power level %d, fan level %d", self.power_level, self.fan_level)
+        return [self._state_write()]
+
+    def _state_write(self) -> bytes:
+        return write_request(MODULE, 1, self._state(25)[1:])
 
     def _state(self, count: int) -> list[int]:
         """Registers 0 to count - 1 of the module, as the panel fills them."""
@@ -79,8 +109,8 @@ class Panel:
         registers[3] = 0x2000
         registers[6] = self.status
         registers[7] = 1
-        registers[12] = self.power
-        registers[13] = 1
+        registers[POWER] = 0 if self.status == OFF else self.power_level
+        registers[FAN] = self.fan_level
         registers[15] = 160
         registers[17:21] = [99] * 4
         registers[21] = self.flue_gas
@@ -108,9 +138,11 @@ def run_panel(
         poll = panel.poll()
         port.write(poll)
         answer = _wait_answer(port, poll, clock, sleep)
-        for frame in panel.on_answer(answer):
+        frames = panel.on_answer(answer)
+        while frames:
+            frame = frames.pop(0)
             port.write(frame)
-            _wait_answer(port, frame, clock, sleep)
+            frames += panel.on_reply(frame, _wait_answer(port, frame, clock, sleep))
         sleep(max(0.0, CYCLE - (clock() - start)))
     return panel
 

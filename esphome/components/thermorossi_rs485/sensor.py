@@ -26,12 +26,6 @@ def _temperature(**kwargs):
 
 SENSORS = {
     "flue_gas_temperature": _temperature(accuracy_decimals=0),
-    "power_level": sensor.sensor_schema(
-        icon="mdi:fire", accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
-    ),
-    "fan_level": sensor.sensor_schema(
-        icon="mdi:fan", accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
-    ),
     "setpoint": _temperature(accuracy_decimals=1),
     "clock_offset": sensor.sensor_schema(
         unit_of_measurement=UNIT_MINUTE,

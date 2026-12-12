@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/number/number.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/uart/uart.h"
@@ -26,8 +27,6 @@ class StoveSwitch;
 // board, and publishes the stove's state.
 class ThermorossiRS485 : public Component, public uart::UARTDevice {
   SUB_SENSOR(flue_gas_temperature)
-  SUB_SENSOR(power_level)
-  SUB_SENSOR(fan_level)
   SUB_SENSOR(setpoint)
   SUB_SENSOR(clock_offset)
   SUB_SENSOR(exhaust_fan_speed)
@@ -43,6 +42,8 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
   SUB_TEXT_SENSOR(stove_clock)
   SUB_TEXT_SENSOR(alarms)
   SUB_TEXT_SENSOR(week)
+  SUB_NUMBER(power_level)
+  SUB_NUMBER(fan_level)
 
  public:
   void setup() override;
@@ -57,6 +58,8 @@ class ThermorossiRS485 : public Component, public uart::UARTDevice {
 #endif
   // Turns the stove on or off through the module's mailbox, unless its state forbids it.
   void command(bool on);
+  // Asks the panel to take `value` for `setting`, unless the stove's state forbids it.
+  void change(const Setting &setting, float value);
 
  protected:
   // A late frame is only listened to: the module is not asked.

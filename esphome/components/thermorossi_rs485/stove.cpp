@@ -41,7 +41,7 @@ constexpr int WEEK_MINUTES = 7 * 1440;
 
 // Module registers (written by the panel).
 constexpr int STATUS = 6, FLAGS = 7, ALARMS_LOW = 8, ALARMS_HIGH = 9, PELLETS = 10;
-constexpr int POWER = 12, FAN = 13, SETPOINT = 15, FLUE_GAS = 21, CLOCK = 22, SCHEDULE = 24;
+constexpr int SETPOINT = 15, FLUE_GAS = 21, CLOCK = 22;
 // Board registers (read from it, or written by the panel).
 constexpr int AUGER = 2, EXHAUST_FAN = 5, BOARD_TEMPERATURE = 10, PHASE = 35;
 
@@ -50,6 +50,7 @@ const char *phase_name(int code) {
     return nullptr;
   switch (code & ~SUB_STEP) {
     case 0:
+    case 2:  // the fire out, the exhaust fan stopped: the fans cool the stove down
       return "off";
     case 12:
     case 13:

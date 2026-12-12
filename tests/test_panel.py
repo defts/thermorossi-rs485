@@ -2,8 +2,8 @@ import pytest
 from fakes import Clock, FakePort, WiredPort, mailbox
 
 from thermorossi_rs485.modbus import Frame, FrameParser, read_request, read_response
-from thermorossi_rs485.module import Command, Module
-from thermorossi_rs485.panel import CYCLE, BusBusyError, Panel, run_panel
+from thermorossi_rs485.module import Command, Module, Setting
+from thermorossi_rs485.panel import CYCLE, SETTINGS_COMMAND, BusBusyError, Panel, run_panel
 from thermorossi_rs485.stove import Stove
 
 
@@ -91,3 +91,34 @@ def test_the_simulator_only_talks_to_the_module() -> None:
     run_panel(port, seconds=3, clock=clock, sleep=clock.sleep)
     assert port.written
     assert {frame[0] for frame in port.written} == {66}
+
+
+def test_the_simulated_panel_takes_the_levels_the_module_gives() -> None:
+    clock, stove, module = Clock(), Stove(), Module()
+    start = clock()
+    sent: list[str] = []
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if not sent and clock() > start + 2:
+            module.send(Command.ON)
+            sent.append("on")
+        elif len(sent) == 1 and clock() > start + 2 + 3 * CYCLE:
+            assert module.change(Setting.POWER_LEVEL, 4) is None
+            assert module.change(Setting.FAN_LEVEL, 3) is None
+            sent.append("levels")
+
+    panel = run_panel(wired(module, stove, clock), seconds=2 + 6 * CYCLE, clock=clock, sleep=sleep)
+    assert (panel.power_level, panel.fan_level) == (4, 3)
+    state = stove.state(clock())
+    assert (state.power_level, state.fan_level) == (4, 3)
+    assert mailbox(module, clock())[1] == 0
+
+
+def test_a_level_out_of_range_is_not_taken() -> None:
+    panel = Panel()
+    panel.on_answer(_answer(0))
+    (request,) = panel.on_answer(_answer(SETTINGS_COMMAND))
+    _, reply = FrameParser().feed(request + read_response(66, [1, 0, 0, 0, 0, 0, 9, 0, 160]))
+    assert len(panel.on_reply(request, reply)) == 1
+    assert (panel.power_level, panel.fan_level) == (2, 1)

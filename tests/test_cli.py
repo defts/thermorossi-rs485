@@ -134,6 +134,7 @@ def test_simulate_says_whether_the_module_was_adopted(
     assert cli.main(["simulate", "--port", "/dev/null"]) == code
     out = capsys.readouterr().out
     assert ("commands obeyed: on" in out) == adopted
+    assert "power level 2, fan level 1" in out
 
 
 def test_the_module_runs_as_a_program() -> None:

@@ -40,6 +40,12 @@ void publish(sensor::Sensor *sensor, const std::optional<T> &value, const std::o
     sensor->publish_state(value ? static_cast<float>(*value) : NAN);
 }
 
+// A level: 0, the stove off, is outside the number's range and shows as unknown.
+void publish(number::Number *number, const std::optional<int> &value, const std::optional<int> &old, bool all) {
+  if (number != nullptr && due(value, old, all))
+    number->publish_state(value && *value > 0 ? static_cast<float>(*value) : NAN);
+}
+
 void publish(binary_sensor::BinarySensor *sensor, const std::optional<bool> &value, const std::optional<bool> &old,
              bool all) {
   if (sensor == nullptr || !due(value, old, all))
@@ -150,6 +156,20 @@ void ThermorossiRS485::command(bool on) {
   this->module_.send(command);
 }
 
+void ThermorossiRS485::change(const Setting &setting, float value) {
+  const long level = std::lround(value);
+  if (std::fabs(value - static_cast<float>(level)) > 0.001f) {
+    ESP_LOGW(TAG, "Setting the %s to %.2f refused: not a whole number", setting.name, value);
+    return;
+  }
+  const StoveState state = this->stove_.state(millis_64() / 1000.0, std::nullopt);
+  const char *reason = setting_refusal(setting, static_cast<int>(level), state);
+  if (reason == nullptr)
+    reason = this->module_.change(setting, static_cast<uint16_t>(level));
+  if (reason != nullptr)
+    ESP_LOGW(TAG, "Setting the %s to %ld refused: %s", setting.name, level, reason);
+}
+
 void ThermorossiRS485::publish_(double now) {
   const StoveState state = this->stove_.state(now, this->local_week_minute_());
   const StoveState &old = this->published_;
@@ -159,8 +179,8 @@ void ThermorossiRS485::publish_(double now) {
   publish(this->status_text_sensor_, state.status, old.status, all);
   publish(this->phase_text_sensor_, state.phase, old.phase, all);
   publish(this->flue_gas_temperature_sensor_, state.flue_gas_temperature, old.flue_gas_temperature, all);
-  publish(this->power_level_sensor_, state.power_level, old.power_level, all);
-  publish(this->fan_level_sensor_, state.fan_level, old.fan_level, all);
+  publish(this->power_level_number_, state.power_level, old.power_level, all);
+  publish(this->fan_level_number_, state.fan_level, old.fan_level, all);
   publish(this->setpoint_sensor_, state.setpoint, old.setpoint, all);
   publish(this->alarm_binary_sensor_, state.alarm, old.alarm, all);
   publish(this->alarms_text_sensor_, alarms(state), alarms(old), all);

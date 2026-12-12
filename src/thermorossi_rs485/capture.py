@@ -14,7 +14,15 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TextIO
 
-from .modbus import WRITE_SINGLE, Frame, FrameParser, Kind, with_crc, write_request
+from .modbus import (
+    WRITE_SINGLE,
+    Frame,
+    FrameParser,
+    Kind,
+    read_response,
+    with_crc,
+    write_request,
+)
 from .stove import CLOCK, MODULE, SCHEDULE, clock_minutes, clock_register
 
 HEADER = "# thermorossi-rs485 capture, 38400 baud 8N1\n"
@@ -74,7 +82,7 @@ def anonymise(chunks: Iterable[Chunk]) -> list[Chunk]:
         if t0 is None:
             t0 = time
         raw = frame.raw
-        if _written_to_module(frame) and frame.start is not None:
+        if _module_registers(frame) and frame.start is not None:
             values = [
                 _anonymous(register, value, first_clock)
                 for register, value in frame.registers().items()
@@ -85,8 +93,9 @@ def anonymise(chunks: Iterable[Chunk]) -> list[Chunk]:
     return out
 
 
-def _written_to_module(frame: Frame) -> bool:
-    return frame.address == MODULE and frame.kind is Kind.WRITE_REQUEST
+def _module_registers(frame: Frame) -> bool:
+    """Whether `frame` carries the module's registers: written by the panel, or read by it."""
+    return frame.address == MODULE and frame.kind in (Kind.WRITE_REQUEST, Kind.READ_RESPONSE)
 
 
 def _anonymous(register: int, value: int, first_clock: list[int]) -> int:
@@ -104,7 +113,10 @@ def _anonymous(register: int, value: int, first_clock: list[int]) -> int:
 
 
 def _rewritten(frame: Frame, start: int, values: list[int]) -> bytes:
-    """`frame` carrying `values` instead: a single write (function 6) or a multiple one."""
+    """`frame` carrying `values` instead: a read response, a single write (function 6) or a
+    multiple one."""
+    if frame.kind is Kind.READ_RESPONSE:
+        return read_response(frame.address, values)
     if frame.function == WRITE_SINGLE:
         body = bytes([frame.address, WRITE_SINGLE]) + start.to_bytes(2, "big")
         return with_crc(body + values[0].to_bytes(2, "big"))

@@ -275,8 +275,9 @@ class _Paho:
 def _simulate(args: argparse.Namespace) -> int:
     panel = run_panel(open_port(args.port), seconds=args.seconds)
     commands = ", ".join(c.name.lower() for c in panel.commands) or "none"
+    levels = f"power level {panel.power_level}, fan level {panel.fan_level}"
     adopted = "adopted" if panel.adopted else "NOT adopted"
-    print(f"module {adopted}; commands obeyed: {commands}")
+    print(f"module {adopted}; commands obeyed: {commands}; {levels}")
     return 0 if panel.adopted else 1
 
 

@@ -123,6 +123,10 @@ def test_statuses_of_a_stove_that_is_on() -> None:
     assert on == [2, 3, 4, 5]
 
 
+def test_cooling_down_counts_as_off() -> None:
+    assert state_of({}, {35: 2}).phase == "off"
+
+
 def test_an_unknown_phase_is_unknown() -> None:
     assert state_of({}, {35: 14 + 32}).phase == "burning"
     assert state_of({}, {35: 9}).phase is None

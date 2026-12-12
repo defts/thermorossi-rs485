@@ -6,12 +6,14 @@ from fakes import FakePublisher, mailbox
 
 from thermorossi_rs485.bridge import SLOW, Bridge
 from thermorossi_rs485.modbus import FrameParser, read_request, read_response, write_request
-from thermorossi_rs485.module import Module
+from thermorossi_rs485.module import SETTINGS_COMMAND, Module
 from thermorossi_rs485.stove import Stove
 
 TOPIC = "thermorossi/stove"
 STATE = f"{TOPIC}/state"
 SET = f"{TOPIC}/stove/set"
+POWER = f"{TOPIC}/power_level/set"
+FAN = f"{TOPIC}/fan_level/set"
 DISCOVERY = "homeassistant/device/thermorossi_stove/config"
 MONDAY_NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
@@ -36,12 +38,23 @@ class Setup:
             self.stove.observe(frame, now)
 
     def panel_polls(self, now: float, *, status: int = 7, flue_gas: int = 30) -> None:
+        """The panel polls, and writes its state into the module as it does on a change."""
         registers = [0] * 24
         registers[6 - 1] = status
+        registers[12 - 1], registers[13 - 1] = (2 if status == 2 else 0), 1
         registers[21 - 1] = flue_gas
         registers[22 - 1] = 12 * 64
-        self.hear(read_request(66, 0, 4), now)
-        self.hear(write_request(66, 1, registers), now)
+        for request in (read_request(66, 0, 4), write_request(66, 1, registers)):
+            self.hear(request, now)
+            (frame,) = FrameParser().feed(request)
+            self.module.answer(frame, now)
+
+    def settings_read(self, now: float) -> list[int]:
+        """Registers 7-15 of the module, as the panel reads them after the settings command."""
+        (request,) = FrameParser().feed(read_request(66, 7, 9))
+        answer = self.module.answer(request, now)
+        assert answer is not None
+        return [int.from_bytes(answer[3 + 2 * i : 5 + 2 * i], "big") for i in range(9)]
 
     def states(self) -> list[dict[str, object]]:
         return [json.loads(p) for p in self.mqtt.on(STATE)]
@@ -60,7 +73,7 @@ def setup() -> Setup:
 def test_on_connection_the_stove_is_announced() -> None:
     setup = Setup()
     setup.bridge.connected()
-    assert setup.mqtt.subscribed == [SET, "homeassistant/status"]
+    assert setup.mqtt.subscribed == [SET, POWER, FAN, "homeassistant/status"]
     (discovery,) = setup.mqtt.on(DISCOVERY)
     assert json.loads(discovery)["dev"]["name"] == "Pellet stove"
     assert setup.mqtt.on(f"{TOPIC}/availability") == ["online"]
@@ -126,6 +139,50 @@ def test_a_retained_command_is_ignored(setup: Setup) -> None:
 def test_an_unknown_command_is_ignored(setup: Setup) -> None:
     setup.panel_polls(0.0)
     setup.bridge.message(SET, b"TOGGLE", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_setting_goes_to_the_module(setup: Setup) -> None:
+    setup.panel_polls(0.0, status=2)
+    setup.bridge.message(POWER, b"4", retained=False, now=0.5)
+    setup.bridge.message(FAN, b"3.0", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == SETTINGS_COMMAND
+    assert setup.settings_read(0.7)[12 - 7 : 13 - 7 + 1] == [4, 3]
+
+
+def test_a_new_level_is_published_at_once(setup: Setup) -> None:
+    setup.panel_polls(0.0, status=2)
+    setup.bridge.tick(0.0)
+    setup.bridge.message(FAN, b"3", retained=False, now=0.5)
+    setup.settings_read(0.6)
+    fan_three = [0] * 24
+    fan_three[6 - 1], fan_three[12 - 1], fan_three[13 - 1] = 2, 2, 3
+    setup.hear(write_request(66, 1, fan_three), 1.0)
+    setup.bridge.tick(1.0)
+    assert [s["fan_level"] for s in setup.states()] == [1, 3]
+
+
+@pytest.mark.parametrize("payload", [b"6", b"0", b"2.5", b"high"])
+def test_a_setting_out_of_range_or_not_a_level_is_refused(setup: Setup, payload: bytes) -> None:
+    setup.panel_polls(0.0, status=2)
+    setup.bridge.message(POWER, payload, retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_setting_is_refused_while_the_stove_is_off(setup: Setup) -> None:
+    setup.panel_polls(0.0)  # off: the panel says power 0, and would get it back
+    setup.bridge.message(FAN, b"2", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_setting_is_refused_when_the_panel_does_not_poll(setup: Setup) -> None:
+    setup.bridge.message(FAN, b"2", retained=False, now=0.5)
+    assert mailbox(setup.module, 0.6)[1] == 0
+
+
+def test_a_retained_setting_is_ignored(setup: Setup) -> None:
+    setup.panel_polls(0.0, status=2)
+    setup.bridge.message(POWER, b"3", retained=True, now=0.5)
     assert mailbox(setup.module, 0.6)[1] == 0
 
 

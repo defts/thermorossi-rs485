@@ -1,9 +1,14 @@
 import re
 from dataclasses import fields
+from datetime import datetime
 from pathlib import Path
 
+from fakes import FakePublisher
+
+from thermorossi_rs485.bridge import Bridge
 from thermorossi_rs485.discovery import ENTITIES, discovery, discovery_topic
-from thermorossi_rs485.stove import StoveState
+from thermorossi_rs485.module import Module, Setting
+from thermorossi_rs485.stove import Stove, StoveState
 
 DOC = Path(__file__).parent.parent / "docs" / "home-assistant.md"
 
@@ -14,7 +19,7 @@ def test_every_entity_reads_its_key_from_the_state() -> None:
     assert payload["availability_topic"] == "thermorossi/stove/availability"
     for key, entity in payload["cmps"].items():
         assert entity["unique_id"] == f"thermorossi_stove_{key}"
-        assert entity["value_template"] == f"{{{{ value_json.{key} }}}}"
+        assert entity["value_template"].startswith(f"{{{{ value_json.{key} ")
         assert "attributes" not in entity
 
 
@@ -23,6 +28,30 @@ def test_the_switch_listens_for_commands() -> None:
     assert switch["p"] == "switch"
     assert switch["command_topic"] == "thermorossi/stove/stove/set"
     assert switch["name"] is None
+
+
+def test_the_levels_are_numbers_unknown_when_off() -> None:
+    components = discovery("thermorossi/stove", "thermorossi_stove", "Stove")["cmps"]
+    for key, highest in (("power_level", 5), ("fan_level", 6)):
+        number = components[key]
+        assert number["p"] == "number"
+        assert (number["min"], number["max"]) == (1, highest)
+        assert number["command_topic"] == f"thermorossi/stove/{key}/set"
+        assert number["value_template"] == f"{{{{ value_json.{key} or None }}}}"
+
+
+def test_the_levels_listen_where_the_bridge_does() -> None:
+    components = discovery("thermorossi/stove", "thermorossi_stove", "Stove")["cmps"]
+    bridge = Bridge(
+        FakePublisher(),
+        Stove(),
+        Module(),
+        topic="thermorossi/stove",
+        name="Stove",
+        local_time=datetime.now,
+    )
+    for setting in Setting:
+        assert components[setting.key]["command_topic"] == bridge.setting_topic(setting)
 
 
 def test_attributes_come_from_the_state_too() -> None:

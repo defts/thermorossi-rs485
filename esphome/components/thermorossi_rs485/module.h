@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -16,8 +17,28 @@ namespace thermorossi_rs485 {
 
 enum class Command : uint16_t { ON = 0x5A00, OFF = 0xA500 };
 
+// The command that makes the panel read registers 7-15 and take the settings in them.
+constexpr uint16_t SETTINGS_COMMAND = 0x0001;
+constexpr int SETTINGS_FIRST = 7, SETTINGS_COUNT = 9;
+
+// Polled this long without the schedule, the module asks the panel for all its registers.
+constexpr double ASK_AFTER = 5.0;
+constexpr double ASK_AGAIN = 60.0;
+
+// A setting the panel takes from the module: its register, its lowest and highest value.
+struct Setting {
+  const char *name;
+  int reg;
+  int lowest;
+  int highest;
+};
+inline constexpr Setting POWER_LEVEL{"power level", POWER, 1, 5};
+inline constexpr Setting FAN_LEVEL{"fan level", FAN, 1, 6};
+
 // Why `command` must not be sent in `state`; nullptr when it can be.
 const char *refusal(Command command, const StoveState &state);
+// Why `setting` must not be changed to `value` in `state`; nullptr when it can be.
+const char *setting_refusal(const Setting &setting, int value, const StoveState &state);
 
 class Module {
  public:
@@ -26,6 +47,9 @@ class Module {
   Module();
   // Puts `command` in the mailbox, in place of one still waiting.
   void send(Command command);
+  // Asks the panel to take `value` for `setting`, with any other change still waiting. Returns why
+  // the module did not, nullptr when it did.
+  const char *change(const Setting &setting, uint16_t value);
   // What the module answers to `frame`, heard at `now` (seconds); empty when it stays silent.
   std::optional<std::vector<uint8_t>> answer(const Frame &frame, double now);
   // Where the module tells what becomes of a command.
@@ -34,14 +58,27 @@ class Module {
  protected:
   // As fresh as at power-on: what the panel adopts, and an empty mailbox.
   void reset_();
+  void post_(uint16_t command);
+  // Without the schedule, puts 0 in register 0: the panel then writes all its registers again,
+  // register 0 back to 0x8000 with them.
+  void ask_(double now);
   std::vector<uint8_t> read_(int start, int count, double now);
   void write_(int start, const std::vector<uint16_t> &values);
+  bool taken_() const;
   void expire_(double now);
+  void clear_();
   void log_(const char *message) const;
 
   std::array<uint16_t, 256> registers_{};
-  std::optional<double> delivered_;   // when the panel first read the command in the mailbox
-  std::optional<double> last_heard_;  // the panel's last request to the module
+  std::bitset<256> known_;  // the registers the panel wrote since the module started afresh
+  // Registers 7-15 the module answers in place of the panel's own, while the settings command
+  // waits.
+  std::array<std::optional<uint16_t>, SETTINGS_COUNT> settings_{};
+  bool settings_read_{false};
+  std::optional<double> delivered_;    // when the panel first read the command in the mailbox
+  std::optional<double> last_heard_;   // the panel's last request to the module
+  std::optional<double> first_heard_;  // its first since the module started afresh
+  std::optional<double> asked_;        // when the module last asked for the schedule
   Logger logger_{nullptr};
 };
 

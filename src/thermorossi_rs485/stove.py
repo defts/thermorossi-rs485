@@ -42,6 +42,7 @@ ALARM_STATUS = 8
 # Register 35 of the board, the sub-step bit removed.
 PHASES = {
     0: "off",
+    2: "off",  # the fire out, the exhaust fan stopped: the fans cool the stove down
     12: "igniting",
     13: "igniting",
     15: "igniting",

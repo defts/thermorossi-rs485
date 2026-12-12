@@ -12,8 +12,7 @@ esp32:
 
 logger:
 
-# Never reboot for want of Home Assistant or Wi-Fi: the panel sends its schedule only once, when
-# it adopts the module.
+# Never reboot for want of Home Assistant or Wi-Fi: the module answers the panel without them.
 api:
   encryption:
     key: !secret api_encryption_key
@@ -61,10 +60,6 @@ sensor:
   - platform: thermorossi_rs485
     flue_gas_temperature:
       name: Flue gas temperature
-    power_level:
-      name: Power level
-    fan_level:
-      name: Fan level
     setpoint:
       name: Setpoint
     clock_offset:
@@ -82,6 +77,13 @@ sensor:
     auger_run_time:
       name: Auger run time
       filters: *every_10s
+
+number:
+  - platform: thermorossi_rs485
+    power_level:
+      name: Power level
+    fan_level:
+      name: Fan level
 
 binary_sensor:
   - platform: thermorossi_rs485

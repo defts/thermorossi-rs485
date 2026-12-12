@@ -102,9 +102,11 @@ transceiver, and nothing else, then
 thermorossi-rs485 simulate --port /dev/ttyUSB0 --seconds 120
 ```
 
-The simulated panel adopts the module, writes its state into it, and obeys on and off: turn the
-switch on and off from Home Assistant meanwhile. It ends with what it saw:
-`module adopted; commands obeyed: on, off`. There is no board on the bench: `phase` and the other
+The simulated panel adopts the module, writes its state into it, obeys on and off and takes the
+levels the module gives: from Home Assistant meanwhile, turn the switch on, change the levels (they
+are refused while the stove is off), then turn it off. It ends with what it saw:
+`module adopted; commands obeyed: on, off; power level 3, fan level 2`. There is no board on the
+bench: `phase` and the other
 board values stay unknown.
 
 **Never on a stove**: the simulator would be a second master on the panel's bus. It listens for a

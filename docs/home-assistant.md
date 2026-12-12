@@ -22,10 +22,10 @@ Main entities:
 |---|---|---|---|---|
 | `stove` | switch | *(the device's name)* | on while the status is 2 to 5; turns the stove on and off | module reg 6 |
 | `status` | sensor, enum | Status | `off`, `starting`, `working`, `waiting_to_start`, `temperature_reached`, `no_schedule`, `waiting_for_schedule`, `alarm`, `summer_shutdown` | module reg 6 |
-| `phase` | sensor, enum | Phase | `off`, `igniting`, `burning`, `shutting_down`: what the fire does | board reg 35 |
+| `phase` | sensor, enum | Phase | `off` (the fire out, the fans perhaps still cooling the stove), `igniting`, `burning`, `shutting_down`: what the fire does | board reg 35 |
 | `flue_gas_temperature` | sensor, °C | Flue gas temperature | | module reg 21 |
-| `power_level` | sensor | Power level | 0 off, 1-5 | module reg 12 |
-| `fan_level` | sensor | Fan level | 1-6 | module reg 13 |
+| `power_level` | number, 1-5 | Power level | the power level the stove burns at; unknown when off; sets it | module reg 12 |
+| `fan_level` | number, 1-6 | Fan level | the room fan's level; sets it | module reg 13 |
 | `setpoint` | sensor, °C | Setpoint | the panel's temperature setpoint | module reg 15 |
 | `alarm` | binary sensor, problem | Alarm | on with any alarm bit or status 8; attributes `alarms` (names), `alarm_code` | module reg 6, 8, 9 |
 | `pellets_low` | binary sensor, problem | Pellets | on when the panel reports low pellets | module reg 10 |
@@ -43,23 +43,31 @@ Diagnostics:
 | `auger` | binary sensor, running | Auger | probably the pellet auger | board reg 2 bit 0 | no |
 | `auger_run_time` | sensor, s, total increasing | Auger run time | time with `auger` on since the start; calibrated against the pellets burnt, it estimates the consumption | board reg 2 bit 0 | no |
 
-- A value the panel has not sent yet is unknown. After the bridge restarts, live values come back
-  within minutes; the schedule's slots only at the panel's next power-on (see
-  [protocol](protocol.md#what-the-panel-writes-into-the-module)).
+- A value the panel has not sent yet is unknown. After the bridge restarts, the module asks the
+  panel for all its registers once it has polled for 5 s: the schedule's slots come back with
+  them ([protocol](protocol.md#registers-0-2-and-3)); it asks again every minute until they come.
 - While the panel does not poll the module (`panel_link` off: stove switched off at its main
   switch, or not adopted), the values that come from the module are unknown, not left as they
   were.
 - Values from the board come from listening to the panel and the board; they are known even when
   the panel has not adopted the module.
-- Power level, fan level and setpoint are read-only: the commands that change them are not known
-  yet.
+- The setpoint is read-only: the module can change it too, but without a room probe it does
+  nothing.
 
 ## Commands
 
-The switch sends **on** (`0x5A00`) or **off** (`0xA500`) through the module's mailbox.
+The switch sends **on** (`0x5A00`) or **off** (`0xA500`) through the module's mailbox; the power
+and fan levels send the **settings** command (`0x0001`), with the new level in the module's
+register.
 
 - **Refused** while the panel does not poll the module (`panel_link` off): it would never be read.
 - **Refused** to turn on while the fire is shutting down (`phase` = `shutting_down`).
+- **A level is refused** outside its range, not whole, while the stove is off, while on or off
+  still waits for the panel, or before the panel has written its own settings into the module:
+  the panel reads all of registers 7-15, and must get its own back but for the level that
+  changes; off, it says power level 0.
+- Until the panel has read the levels, the module answers them in place of the panel's own state,
+  which the panel keeps writing; levels changed together go together.
 - The module increments its counter (register 0) with each command, as the official module does.
 - The panel's writes into register 1 only count when they put it back to 0 after reading the
   command. The panel pushes its whole state (registers 1-24) whenever a temperature changes: that
@@ -70,8 +78,8 @@ The switch sends **on** (`0x5A00`) or **off** (`0xA500`) through the module's ma
 - When the panel comes back after more than 10 s without polling, the module starts afresh, as at
   power-on: a command it never read is dropped.
 - A new command replaces one still waiting.
-- The state of the switch follows the status the panel reports, within 2 to 3 seconds: a refused or
-  ignored command leaves it where it was, and the refusal is logged.
+- The state of the switch and of the levels follows what the panel reports, within 2 to 3 seconds:
+  a refused or ignored command leaves them where they were, and the refusal is logged.
 
 ## MQTT (bridge)
 
@@ -82,13 +90,14 @@ With the default `--topic thermorossi/stove`:
 | `thermorossi/stove/availability` | yes | `online`, or `offline` (last will) |
 | `thermorossi/stove/state` | yes | JSON, below |
 | `thermorossi/stove/stove/set` | no | `ON` or `OFF`, from Home Assistant |
+| `thermorossi/stove/power_level/set`, `thermorossi/stove/fan_level/set` | no | the level, from Home Assistant |
 | `homeassistant/device/thermorossi_stove/config` | yes | the discovery of the device and all its entities |
 
 - **Retained commands are ignored**: a forgotten retained `ON` would turn the stove on at every
   restart of the bridge.
 - The state is published when it changes: at once for the switch, the status, the phase, the
-  alarms, the pellets, the schedule and the link; at most every 10 s for the rest (temperatures,
-  fan speed, clock).
+  levels, the alarms, the pellets, the schedule and the link; at most every 10 s for the rest
+  (temperatures, fan speed, clock).
 - Nothing is published while the broker is away; the state goes out again on reconnection.
 - Discovery is published again when Home Assistant comes back online (`homeassistant/status`).
 

@@ -18,6 +18,10 @@ namespace thermorossi_rs485 {
 constexpr uint8_t MODULE = 66;
 constexpr uint8_t BOARD = 55;
 
+// Module registers the module answers too: the power and fan levels, and the schedule, 6 registers
+// a day from Monday.
+constexpr int POWER = 12, FAN = 13, SCHEDULE = 24, SCHEDULE_COUNT = 42;
+
 // A module the panel has not polled for this long is no longer adopted.
 constexpr double LINK_TIMEOUT = 10.0;
 

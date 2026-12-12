@@ -328,6 +328,149 @@ void after_a_long_silence_the_module_starts_afresh() {
   CHECK(ask(module, POLL, LINK_TIMEOUT + 1.0) == FRESH_ANSWER);
 }
 
+// The panel's state, registers 1-24, as it writes it: power 2, fan 1, setpoint 22 °C.
+void panel_sends_its_settings(Module &module, double now) {
+  Values registers(24, 0);
+  registers[3 - 1] = 0x2000;
+  registers[6 - 1] = 3;
+  registers[7 - 1] = 129;
+  registers[12 - 1] = 2;
+  registers[13 - 1] = 1;
+  registers[15 - 1] = 160;
+  panel_writes(module, 1, registers, now);
+}
+
+// Registers 7-15, as the panel reads them after the settings command.
+Values settings_read(Module &module, double now) {
+  const Bytes answer = ask(module, read_request(MODULE, 7, 9), now);
+  Values values;
+  for (size_t i = 0; i < 9 && 4 + 2 * i < answer.size(); i++)
+    values.push_back(static_cast<uint16_t>(answer[3 + 2 * i] << 8 | answer[4 + 2 * i]));
+  return values;
+}
+
+void a_setting_makes_the_panel_read_the_settings_back_changed() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  CHECK(module.change(POWER_LEVEL, 3) == nullptr);
+  CHECK(mailbox(module, 0.1) == Values({0x8001, SETTINGS_COMMAND}));
+  CHECK(settings_read(module, 0.2) == Values({129, 0, 0, 0, 0, 3, 1, 0, 160}));
+}
+
+void the_panel_state_does_not_undo_a_setting_it_has_not_read() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(FAN_LEVEL, 4);
+  mailbox(module, 0.1);
+  panel_sends_its_settings(module, 0.2);  // the flue gas temperature changed
+  CHECK(settings_read(module, 0.3).at(13 - 7) == 4);
+  CHECK(settings_read(module, 0.4).at(13 - 7) == 4);  // the panel sometimes reads them twice
+}
+
+void settings_waiting_together_are_sent_together() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(POWER_LEVEL, 4);
+  module.change(FAN_LEVEL, 3);
+  const Values read = settings_read(module, 0.1);
+  CHECK(read.at(12 - 7) == 4 && read.at(13 - 7) == 3);
+}
+
+void once_the_panel_took_the_settings_its_own_come_back() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(POWER_LEVEL, 3);
+  mailbox(module, 0.1);
+  settings_read(module, 0.2);
+  panel_sends_its_settings(module, 0.3);  // register 1 at 0: taken; power 2, as the panel says
+  CHECK(mailbox(module, 0.4).at(1) == 0);
+  CHECK(settings_read(module, 0.5).at(12 - 7) == 2);
+}
+
+void on_or_off_replaces_settings_still_waiting() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(POWER_LEVEL, 3);
+  module.send(Command::OFF);
+  CHECK(mailbox(module, 0.1).at(1) == static_cast<uint16_t>(Command::OFF));
+  CHECK(settings_read(module, 0.2).at(12 - 7) == 2);
+}
+
+void no_setting_before_the_panel_sent_its_own() {
+  Module module;
+  panel_writes(module, 3, {0x2000}, 0.0);
+  CHECK(module.change(POWER_LEVEL, 3) != nullptr);
+  CHECK(mailbox(module, 0.1) == Values({0x8000, 0}));
+}
+
+void after_a_long_silence_a_setting_waits_for_the_panel_settings_again() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  mailbox(module, LINK_TIMEOUT + 1.0);  // the module starts afresh
+  CHECK(module.change(FAN_LEVEL, 2) != nullptr);
+}
+
+void a_setting_does_not_replace_on_or_off() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.send(Command::OFF);
+  CHECK(module.change(FAN_LEVEL, 1) != nullptr);
+  CHECK(mailbox(module, 0.1).at(1) == static_cast<uint16_t>(Command::OFF));
+}
+
+void settings_the_panel_never_reads_are_cleared() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  module.change(POWER_LEVEL, 3);
+  mailbox(module, 1.0);
+  CHECK(mailbox(module, 6.0).at(1) == 0);
+  CHECK(settings_read(module, 6.1).at(12 - 7) == 2);
+}
+
+void a_setting_needs_the_panel_to_poll_the_stove_on_and_a_value_in_range() {
+  StoveState polled;
+  polled.panel_link = true;
+  polled.power_level = 2;
+  StoveState off = polled;
+  off.power_level = 0;
+  CHECK(setting_refusal(POWER_LEVEL, 3, StoveState{}) != nullptr);
+  CHECK(setting_refusal(FAN_LEVEL, 2, off) != nullptr);
+  CHECK(setting_refusal(POWER_LEVEL, 3, polled) == nullptr);
+  CHECK(setting_refusal(POWER_LEVEL, 6, polled) != nullptr);
+  CHECK(setting_refusal(FAN_LEVEL, 6, polled) == nullptr);
+  CHECK(setting_refusal(FAN_LEVEL, 0, polled) != nullptr);
+}
+
+void without_the_schedule_the_module_asks_for_it() {
+  Module module;
+  panel_sends_its_settings(module, 0.0);
+  CHECK(mailbox(module, ASK_AFTER - 0.1).at(0) == 0x8000);
+  CHECK(mailbox(module, ASK_AFTER).at(0) == 0x0000);
+  Values all(66, 0);
+  all[0] = 0x8000;  // the panel writes everything, register 0 back to 0x8000 with it
+  panel_writes(module, 0, all, ASK_AFTER + 1);
+  CHECK(mailbox(module, ASK_AFTER + ASK_AGAIN + 2).at(0) == 0x8000);
+}
+
+void no_question_when_the_schedule_comes_first() {
+  Module module;
+  mailbox(module, 0.0);
+  Values all(66, 0);
+  all[0] = 0x8000;  // adopted at power-on: everything comes
+  panel_writes(module, 0, all, 1.0);
+  CHECK(mailbox(module, ASK_AFTER + 1).at(0) == 0x8000);
+}
+
+void the_module_asks_again_if_the_panel_did_not_answer() {
+  Module module;
+  mailbox(module, 0.0);
+  CHECK(mailbox(module, ASK_AFTER).at(0) == 0x0000);
+  module.send(Command::OFF);  // the counter takes its high bit back
+  for (int second = static_cast<int>(ASK_AFTER) + 1; second < static_cast<int>(ASK_AFTER + ASK_AGAIN); second++)
+    CHECK(mailbox(module, second).at(0) == 0x8001);
+  CHECK(mailbox(module, ASK_AFTER + ASK_AGAIN).at(0) == 0x0000);
+}
+
 // The stove's state.
 
 void the_link_drops_when_the_panel_stops_polling() {
@@ -398,6 +541,8 @@ void an_unknown_status_keeps_its_code() {
   const StoveState state = state_of({{STATUS, 0x010C}});
   CHECK(!state.status && state.status_code == 12 && state.stove == false);
 }
+
+void cooling_down_counts_as_off() { CHECK(state_of({}, {{PHASE, 2}}).phase == std::string("off")); }
 
 void an_unknown_phase_is_unknown() {
   CHECK(state_of({}, {{PHASE, 14 + 32}}).phase == std::string("burning"));
@@ -498,6 +643,19 @@ const Test TESTS[] = {
     TEST(no_start_while_the_fire_shuts_down),
     TEST(the_panel_never_fills_the_mailbox),
     TEST(after_a_long_silence_the_module_starts_afresh),
+    TEST(a_setting_makes_the_panel_read_the_settings_back_changed),
+    TEST(the_panel_state_does_not_undo_a_setting_it_has_not_read),
+    TEST(settings_waiting_together_are_sent_together),
+    TEST(once_the_panel_took_the_settings_its_own_come_back),
+    TEST(on_or_off_replaces_settings_still_waiting),
+    TEST(no_setting_before_the_panel_sent_its_own),
+    TEST(after_a_long_silence_a_setting_waits_for_the_panel_settings_again),
+    TEST(a_setting_does_not_replace_on_or_off),
+    TEST(settings_the_panel_never_reads_are_cleared),
+    TEST(a_setting_needs_the_panel_to_poll_the_stove_on_and_a_value_in_range),
+    TEST(without_the_schedule_the_module_asks_for_it),
+    TEST(the_module_asks_again_if_the_panel_did_not_answer),
+    TEST(no_question_when_the_schedule_comes_first),
     TEST(the_link_drops_when_the_panel_stops_polling),
     TEST(a_long_silence_of_the_board_does_not_count_as_auger_time),
     TEST(the_auger_run_time_is_rounded_as_python_rounds),
@@ -507,6 +665,7 @@ const Test TESTS[] = {
     TEST(low_pellets),
     TEST(statuses_of_a_stove_that_is_on),
     TEST(an_unknown_status_keeps_its_code),
+    TEST(cooling_down_counts_as_off),
     TEST(an_unknown_phase_is_unknown),
     TEST(the_setpoint_is_in_quarter_degrees_and_0_is_none),
     TEST(the_clock_offset_goes_the_short_way_round_the_week),

@@ -50,8 +50,8 @@ gives the clock offset; without one, `clock_offset` stays unknown.
 
 The example needs ESPHome 2026.11 or later (`min_version`), and never reboots for want of Home
 Assistant or Wi-Fi (`reboot_timeout: 0s` under `api` and `wifi`, where ESPHome's default reboots
-after 15 minutes): the panel sends its weekly schedule only when it adopts the module, so after a
-reboot `week` stays unknown until the stove's next power-on.
+after 15 minutes): the module answers the panel without them. After a reboot, it asks the panel
+for its schedule again.
 
 **Updates.** An OTA update keeps the ESP32 busy for the whole transfer, the panel unanswered: flash
 with the stove off, or check `panel_link` afterwards.
@@ -73,13 +73,16 @@ The ESPHome integration finds the device. Its entities are those of
 together, days without a slot left out, `none` for an empty schedule. Home Assistant takes no state
 longer than 255 characters: a longer one is cut.
 
-The `stove` switch follows the [command rules](home-assistant.md#commands).
+The `stove` switch and the `power_level` and `fan_level` numbers follow the
+[command rules](home-assistant.md#commands).
 
 ## Logs
 
-- `Turning the stove on refused: …`: a command the [command rules](home-assistant.md#commands)
-  refuse; the switch stays where the stove's status puts it.
-- `Module: …`: what becomes of a command (in the mailbox, taken by the panel, cleared), and
+- `Turning the stove on refused: …`, `Setting the power level to 3 refused: …`: a command the
+  [command rules](home-assistant.md#commands) refuse; the switch or the number stays where the
+  stove's state puts it.
+- `Module: …`: what becomes of a command (`power level 3 in the mailbox`, taken by the panel,
+  cleared), `asking the panel for its schedule`, and
   `the panel is back after … s: the module starts afresh`.
 - `Too late to answer …`: the ESP32 read a request only once the next frame had started, and stayed
   silent rather than talk over the bus ([timing](protocol.md#timing)). Now and then is harmless:
