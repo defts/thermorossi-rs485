@@ -67,6 +67,19 @@ def test_anonymising_replaces_the_schedule_the_panel_reads_too() -> None:
     assert answer == read_response(66, [0x061E, 0x0900, 0x111E, 0x1600, 0, 0] * 7)
 
 
+def test_anonymising_leaves_out_what_it_cannot_rewrite() -> None:
+    wednesday = (2 * 2048 + 7 * 64 + 45).to_bytes(2, "big")
+    single_write = with_crc(bytes([66, 6, 0, 22]) + wednesday)
+    chunks = [
+        (0.0, single_write),
+        (0.01, single_write),  # the module's echo
+        (0.5, read_response(66, [wednesday[0] << 8 | wednesday[1]])),  # its request not heard
+    ]
+    anonymous = b"".join(data for _, data in anonymise(chunks))
+    assert wednesday not in anonymous
+    assert len(anonymise(chunks)) == 1
+
+
 @pytest.mark.parametrize("name", ["adoption.txt", "on-off.txt", "burning.txt"])
 def test_the_fixtures_hold_no_real_clock_or_schedule(name: str) -> None:
     for time, frame in replay(fixture(name)):

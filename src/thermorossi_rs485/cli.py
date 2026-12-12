@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import signal
-import sys
 import threading
 import time
 from collections import Counter
@@ -47,7 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         return int(args.run(args))
-    except OSError as e:
+    except (OSError, ValueError) as e:  # a port, a file, a capture that is not one
         log.error("%s", e)  # noqa: TRY400 — the message is the whole story
         return 1
 
@@ -173,8 +172,9 @@ def _describe(frame: Frame) -> str:
 
 
 def _anonymise(args: argparse.Namespace) -> int:
+    chunks = anonymise(read_capture(args.file))  # read before writing: the two may be one file
     with args.out.open("w") as out:
-        write_capture(out, anonymise(read_capture(args.file)))
+        write_capture(out, chunks)
     return 0
 
 
@@ -286,7 +286,3 @@ def _simulate(args: argparse.Namespace) -> int:
     adopted = "adopted" if panel.adopted else "NOT adopted"
     print(f"module {adopted}; commands obeyed: {commands}; {levels}; {schedule}")
     return 0 if panel.adopted else 1
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())

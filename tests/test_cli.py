@@ -32,6 +32,22 @@ def test_anonymise_writes_a_capture(tmp_path: Path) -> None:
     assert len(read_capture(out)) == len(read_capture(FIXTURES / "on-off.txt"))
 
 
+def test_anonymise_can_write_over_its_capture(tmp_path: Path) -> None:
+    capture = tmp_path / "capture.txt"
+    capture.write_text((FIXTURES / "adoption.txt").read_text())
+    assert cli.main(["anonymise", str(capture), str(capture)]) == 0
+    assert len(read_capture(capture)) > 0
+
+
+def test_a_file_that_is_not_a_capture_is_said_so(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    capture = tmp_path / "capture.txt"
+    capture.write_text("not a capture\n")
+    assert cli.main(["decode", str(capture)]) == 1
+    assert "capture.txt:1: not a capture line" in caplog.text
+
+
 def test_capture_records_what_it_hears(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     poll = read_request(66, 0, 4)
     port = FakePort([poll])

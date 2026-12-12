@@ -8,5 +8,3 @@ __pycache__/
 .scratch/
 dist/
 /.build/
-esphome/.esphome/
-esphome/secrets.yaml

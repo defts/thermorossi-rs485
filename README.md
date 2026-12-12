@@ -29,6 +29,13 @@ and its switch. Setting the clock is not found ([research.md](docs/research.md))
 
 Both expose the same entities: [docs/home-assistant.md](docs/home-assistant.md).
 
+## Install
+
+- **Linux bridge**: in a virtual environment,
+  `pip install git+https://github.com/defts/thermorossi-rs485`, then `thermorossi-rs485 bridge`.
+  Wiring, the service and the first capture: [docs/hardware.md](docs/hardware.md).
+- **ESP32**: the ESPHome component, [docs/esphome.md](docs/esphome.md).
+
 | Doc | What |
 |---|---|
 | [hardware.md](docs/hardware.md) | parts, wiring, the first capture, the bench test |
@@ -62,11 +69,14 @@ Both expose the same entities: [docs/home-assistant.md](docs/home-assistant.md).
 
 ## Tested on
 
-| Model | Panel firmware | Read | On/off |
-|---|---|---|---|
-| 7000 TCOM | 23-09-2020 | yes | yes |
+| Model | Panel firmware | Read | On/off | Power and fan levels | Schedule and its switch |
+|---|---|---|---|---|---|
+| 7000 TCOM | 23-09-2020 | yes | yes | yes | yes |
 
-Other models: please open an issue with an anonymised capture ([hardware.md](docs/hardware.md#check-before-anything-else)).
+Tried with the Linux bridge; the ESP32 has run against recordings and the simulated panel only.
+
+Other models: please open an issue with an anonymised capture
+([hardware.md](docs/hardware.md#check-before-anything-else)).
 
 ## License
 

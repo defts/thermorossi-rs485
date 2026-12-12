@@ -76,6 +76,16 @@ def test_a_command_the_panel_ignores_is_cleared() -> None:
     assert mailbox(module, 10.0 + COMMAND_TTL)[1] == 0
 
 
+def test_a_new_command_replaces_one_still_waiting() -> None:
+    module = Module()
+    module.send(Command.ON)
+    assert mailbox(module, 0.0)[1] == Command.ON.value
+    module.send(Command.OFF)  # the delay starts again at the panel's next read
+    for second in range(6, 6 + int(COMMAND_TTL)):
+        assert mailbox(module, second)[1] == Command.OFF.value
+    assert mailbox(module, 6.0 + COMMAND_TTL)[1] == 0
+
+
 def test_the_panel_state_is_kept_and_read_back() -> None:
     module = Module()
     panel_writes(module, 0, [0x8000, 0, 0, 0x2000], 0.0)

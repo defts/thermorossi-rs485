@@ -30,7 +30,6 @@ constexpr double LINK_TIMEOUT = 10.0;
 struct Slot {
   uint16_t on;   // hour << 8 | minute
   uint16_t off;
-  bool operator==(const Slot &other) const { return this->on == other.on && this->off == other.off; }
 };
 
 // The slots in use of each day, from Monday.

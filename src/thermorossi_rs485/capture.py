@@ -82,6 +82,8 @@ def anonymise(chunks: Iterable[Chunk]) -> list[Chunk]:
         if t0 is None:
             t0 = time
         raw = frame.raw
+        if _unrewritable(frame):
+            continue
         if _module_registers(frame) and frame.start is not None:
             values = [
                 _anonymous(register, value, first_clock)
@@ -91,6 +93,16 @@ def anonymise(chunks: Iterable[Chunk]) -> list[Chunk]:
                 raw = _rewritten(frame, frame.start, values)
         out.append((round(time - t0, 3), raw))
     return out
+
+
+def _unrewritable(frame: Frame) -> bool:
+    """A frame of the module whose registers cannot be told: a read answered to a request not
+    heard, or the echo of a single write. It may carry the clock or the schedule: left out."""
+    if frame.address != MODULE:
+        return False
+    if frame.kind is Kind.READ_RESPONSE:
+        return frame.start is None
+    return frame.kind is Kind.WRITE_RESPONSE and frame.function == WRITE_SINGLE
 
 
 def _module_registers(frame: Frame) -> bool:

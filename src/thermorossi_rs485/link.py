@@ -35,7 +35,8 @@ class Port(Protocol):
 def open_port(device: str) -> Port:
     import serial  # noqa: PLC0415 — only the commands that use a port need pyserial
 
-    return serial.Serial(device, BAUD_RATE, timeout=READ_TIMEOUT)
+    # Exclusive: a capture started beside the bridge would take half of its bytes.
+    return serial.Serial(device, BAUD_RATE, timeout=READ_TIMEOUT, exclusive=True)
 
 
 class Link:

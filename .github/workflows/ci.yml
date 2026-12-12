@@ -18,7 +18,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - run: make lint types
+      - run: make lint types cpp-test
 
   test:
     runs-on: ubuntu-24.04
@@ -34,7 +34,7 @@ jobs:
         with:
           enable-cache: true
           python-version: ${{ matrix.python }}
-      - run: make test cpp-test
+      - run: make test
 
   esphome:
     runs-on: ubuntu-24.04
@@ -45,4 +45,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+      # The ESP32 toolchain, about 1 GB, fetched once per ESPHome version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/esphome
+          key: esphome-${{ hashFiles('Makefile') }}
       - run: make esphome

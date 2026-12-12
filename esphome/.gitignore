@@ -1,0 +1,3 @@
+# What ESPHome writes beside a configuration it compiles, and the secrets it reads.
+/.esphome/
+/secrets.yaml

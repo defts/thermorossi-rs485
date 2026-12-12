@@ -3,7 +3,7 @@
 # Put its settings in /etc/thermorossi-rs485.env, readable by root only:
 #   THERMOROSSI_MQTT=mqtt://user:password@broker:1883
 #   THERMOROSSI_PORT=/dev/serial/by-id/usb-...
-# set ExecStart to where the command is installed (`command -v thermorossi-rs485`), then:
+# install the bridge in /opt/thermorossi-rs485 (docs/hardware.md), then:
 #   systemctl enable --now thermorossi-rs485
 #
 # It does not wait for the network: after a power cut, the panel looks for the module only during
@@ -16,7 +16,7 @@ StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=/etc/thermorossi-rs485.env
-ExecStart=/usr/local/bin/thermorossi-rs485 bridge
+ExecStart=/opt/thermorossi-rs485/bin/thermorossi-rs485 bridge
 Restart=always
 RestartSec=1
 DynamicUser=yes

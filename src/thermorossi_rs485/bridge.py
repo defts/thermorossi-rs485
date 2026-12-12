@@ -34,6 +34,8 @@ URGENT = (
     *DAYS,
 )
 SLOW = 10.0
+# The state is worked out at most this often: the bus loop calls `tick` a hundred times a second.
+TICK = 0.1
 HA_STATUS = f"{PREFIX}/status"
 
 
@@ -65,6 +67,7 @@ class Bridge:
         self._object_id = topic.replace("/", "_")
         self._published: dict[str, Any] | None = None
         self._published_at = 0.0
+        self._ticked = float("-inf")
         # Set from the MQTT client's thread, read from the bus's.
         self._online = threading.Event()
         self._republish = threading.Event()
@@ -177,6 +180,9 @@ class Bridge:
 
     def tick(self, now: float) -> None:
         """Publish the state if it changed: at once for what matters, slowly for the rest."""
+        if now - self._ticked < TICK:
+            return
+        self._ticked = now
         state = self._stove.state(now, self._local_time()).as_dict()
         if not self._online.is_set():
             return

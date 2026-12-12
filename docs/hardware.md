@@ -53,14 +53,18 @@ its schedule).
 | USB to RS-485 adapter, automatic direction control | a CP2102 adapter in RS-485 mode is the one tried |
 | RJ45 breakout, or a patch cable | |
 
+Installed for the whole system, where a service can run it (Python 3.11 or later):
+
 ```sh
-uv tool install git+https://github.com/defts/thermorossi-rs485
+sudo python3 -m venv /opt/thermorossi-rs485
+sudo /opt/thermorossi-rs485/bin/pip install git+https://github.com/defts/thermorossi-rs485
 export THERMOROSSI_MQTT=mqtt://user:password@broker:1883  # kept out of the command line
-thermorossi-rs485 bridge --port /dev/serial/by-id/usb-…
+/opt/thermorossi-rs485/bin/thermorossi-rs485 bridge --port /dev/serial/by-id/usb-…
 ```
 
 As a service: [examples/thermorossi-rs485.service](../examples/thermorossi-rs485.service). Give
-the port by its `/dev/serial/by-id/` name: `/dev/ttyUSB0` can change at the next boot.
+the port by its `/dev/serial/by-id/` name: `/dev/ttyUSB0` can change at the next boot. The port is
+opened for the bridge alone: stop it before a `capture`.
 
 **After a power cut** the panel looks for the module only during the 27 s after it powers on. The
 bridge must be answering by then, which a Raspberry Pi booting from the same power cut may not
