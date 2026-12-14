@@ -169,7 +169,7 @@ values in *Seen* were checked on this stove, the others come from there.
 | 4, 5 | firmware versions (official module's page) | | 0; 1884 and 1884 after the info command |
 | 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 3, 7 |
 | 7 | flags | bit 0 schedule enabled, the module can set it; bit 6 room control, refused by a panel without it (register 3); bit 7 set while burning | 1 off, 129 burning, 0 schedule disabled |
-| 8, 9 | alarms (bits 0-15, 16-31) | see below | 0 |
+| 8, 9 | alarms (bits 0-15, 16-31) | see below | 0, 1, 4 |
 | 10 | pellets | 0 OK, else low | 0 |
 | 12 | power level | 0 off, 1-5; the module can set it | 0, 2, 3 |
 | 13 | room fan level | 1-6; the module can set it | 1, 2 |
@@ -181,7 +181,13 @@ values in *Seen* were checked on this stove, the others come from there.
 | 23 | unknown | | 0; 44-45 after the info command |
 | 24-65 | weekly schedule | 6 registers a day from Monday: three (on, off) slots, each `hour << 8 \| minute`; 0, 0 unused | |
 
-Alarm bits (registers 8 and 9, from the official module's page; none seen yet):
+Alarm bits (registers 8 and 9, from the official module's page). Two were seen, both with
+register 6 at off (0 or 1), not 8:
+
+- bit 0, the tank empty: the panel did not take an off from the module; switching the stove off
+  and on cleared it;
+- bit 2, 34 s into a start, the exhaust fan at full speed: the panel showed SMOKE NO OUT and
+  stopped the igniter.
 
 | Bit | Alarm | Bit | Alarm |
 |---|---|---|---|
@@ -243,4 +249,4 @@ The method and the next trials: [research.md](research.md).
   stove burns.
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
-- The unknown board registers, and the alarms.
+- The unknown board registers, and the alarms other than bits 0 and 2.
