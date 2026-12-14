@@ -2,8 +2,9 @@
 
 What travels on the RJ45 port at the back of a Thermorossi pellet stove, and how the Wi-Fi module
 talks to the stove. Everything here was measured on one stove, a **7000 TCOM** whose control panel
-reports the firmware `Nome Firmware xx 23-09-2020`. Other models may differ: check with a
-read-only capture before writing anything.
+reports the firmware `Nome Firmware xx 23-09-2020`. An idle capture from a **POPSTAR 10**, panel
+and power board only, shows the same frames; its differences are noted where they fall. Other
+models may differ: check with a read-only capture before writing anything.
 
 ```mermaid
 flowchart LR
@@ -51,7 +52,8 @@ One exchange repeats every **0.45 s** (every 0.8 s once a module is present), be
 
 Timing without a module, from the end of one frame to the next: after the board answers the read,
 the bus is silent for **190 to 420 ms** before the panel writes; after the board acknowledges the
-write, about **65 ms** before the next read.
+write, about **65 ms** before the next read. On the POPSTAR 10, the board answers every other
+write only, and the panel waits about 0.64 s after a write left unanswered.
 
 The board answers function 3 for registers 0 to 127 (64-127 read 0) and **ignores everything else
 silently**: no exception for an unknown range, no answer to function 4. Do not write to the board:
@@ -72,7 +74,7 @@ speed, the phase of the fire, the auger.
 | 8 | tied to the exhaust fan (drive level?) | 210 to 1000 |
 | 10, 13 | an internal temperature (°C); the stove has no room probe | 24 to 31 |
 | 12 | flue gas temperature (°C) | 25 cold, ~160 at power 2 |
-| 14-17 | analog inputs, signed, constant (unconnected probes?) | about −183, −143, −118, −102 |
+| 14-17 | analog inputs, signed, constant (unconnected probes?) | about −183, −143, −118, −102; 1111, 1111, 1111, 22 on the POPSTAR 10 |
 | 1, 20 | constants | 8371, 16384 |
 
 ### Registers written by the panel (32-95)
@@ -83,7 +85,8 @@ speed, the phase of the fire, the auger.
 | 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off |
 | 40 | exhaust fan speed setpoint (rpm), ramped | 2600 at start, 1600 during ignition, 1800 to 2050+ burning, 2400 while shutting down |
 | 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5 |
-| 32, 33, 42, 43, 46 | constants (42 holds 55, the board's address) | 26025, 2, 55, 450, 32 |
+| 32, 33, 43, 46 | constants | 26025, 2, 450, 32 |
+| 42 | a constant that differs between models | 55; 10 on the POPSTAR 10 |
 
 Phases of register 35, the sub-step bit (32) removed:
 
