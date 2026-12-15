@@ -38,7 +38,8 @@ Ethernet port puts a transformer across each pair, and pins 1-2 carry the supply
 - The bus is biased by the stove (A 2.7 V above B at rest). A USB adapter with its own 470 Ω bias
   resistors and no termination works. A 120 Ω terminator, which many adapters carry, has not been
   tried.
-- How much current pin 1 can give is not known: the official module runs from it.
+- How much current pin 1 can give is not known: the official module runs from it, and so does an
+  ESP32-C6 with its transceiver (7.97 V under that load).
 - Pins 3, 6, 7 and 8 read 0 V against both the supply and the ground. A continuity check, stove
   unplugged, would tell whether one of them is wired to anything.
 

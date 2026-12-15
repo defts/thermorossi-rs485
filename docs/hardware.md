@@ -1,7 +1,7 @@
 # Hardware
 
-What it takes to plug into the stove, two ways: a Linux computer with a USB adapter (tried), or an
-ESP32 with ESPHome (built, not yet tried on a stove).
+What it takes to plug into the stove, two ways: a Linux computer with a USB adapter, or an ESP32
+with ESPHome. Both tried on a stove.
 
 ```mermaid
 flowchart LR
@@ -78,8 +78,8 @@ module needs its main switch turned off and on again, once it is cold: Home Assi
 | Part | Notes |
 |---|---|
 | ESP32 board supported by ESPHome | |
-| 3.3 V RS-485 transceiver board | automatic direction control, or a DE/RE pin driven by the ESP32 |
-| 5 V USB power supply | the stove's own supply is not used yet |
+| 3.3 V RS-485 transceiver board | automatic direction control, or a DE/RE pin driven by the ESP32 (a MAX3485 board with automatic direction tried) |
+| 5 V switching regulator, from pin 1 | a Traco TSR 1-2450 tried; or a 5 V USB supply |
 | RJ45 breakout | |
 
 | ESP32 | Transceiver | Stove |
@@ -92,11 +92,22 @@ module needs its main switch turned off and on again, once it is cold: Home Assi
 | | A | pin 5 |
 | | B | pin 4 |
 
+| Regulator | ESP32 | Stove |
+|---|---|---|
+| input | | pin 1 |
+| ground | GND | |
+| 5 V output | 5V | |
+
 The pins and the firmware: [esphome.md](esphome.md).
 
-An ESP32 starts in a second: powered from the stove itself, it would always be there for the
-panel's 27 seconds, as the official module is. That needs to know first how much current pin 1
-gives ([research.md](research.md)).
+- **TXD and RXD are named either way**: some boards name them from the ESP32's side, others from
+  their own, where TXD carries what the board hears. An ESP32 that hears nothing at all, not even
+  `bytes heard made no frame`, has the two wires crossed: swap them.
+- **Powered from pin 1**, the ESP32 starts with the panel and shares the bus's ground. Pin 1 held
+  7.97 V with an ESP32-C6 and its transceiver running from it, the panel's display steady. The
+  panel adopted it at 2 of 3 power-ons ([research.md](research.md)).
+- **Never pin 1 and USB together**: the USB's 5 V would feed the regulator's output.
+- On a separate USB supply, the ESP32 dropped a few bytes at every cycle; powered from pin 1, none.
 
 ### Try it on the bench first
 

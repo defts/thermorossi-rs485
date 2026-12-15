@@ -28,8 +28,10 @@ at once? This tells whether the bridge can be restarted or updated at any time. 
 ### 2. Back after a power cut (no stove action)
 
 Time how long the computer takes, from power-on, to answer the panel: from its boot log and the
-bridge's first answer. Over 27 s, the bridge misses the panel after a power cut. Measure the same
-for the ESP32 once built.
+bridge's first answer. Over 27 s, the bridge misses the panel after a power cut.
+
+An ESP32 powered from pin 1 starts with the panel. It was adopted at 2 of 3 power-ons. Left: more
+power-ons, with the ESP32's reset reason, to tell how often it misses and why.
 
 A Raspberry Pi 4 on Raspberry Pi OS Lite reaches its basic services 9 s after its kernel starts
 (`systemd-analyze`), plus a few seconds of firmware before: the bridge, which does not wait for
@@ -41,6 +43,9 @@ The voltage of pin 1 against pin 2, first unloaded, then with a 100 Ω resistor 
 resistor) for a few seconds, watching the panel's display. If it holds above 7.5 V and the panel
 does not flicker, an ESP32 can run from it through a small switching regulator: with its Wi-Fi
 on, an ESP32 draws around 100 mA at 3.3 V, about 50 mA from 8 V, and three times that in peaks.
+
+An ESP32-C6 and its transceiver run from it through a TSR 1-2450: pin 1 held 7.97 V, the display
+steady. Left: the current itself, and the margin left for a Zigbee module or anything else.
 
 ### 4. The clock (stove off, someone at the panel)
 

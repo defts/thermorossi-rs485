@@ -24,8 +24,8 @@ and its switch. Setting the clock is not found ([research.md](docs/research.md))
 
 - **A Linux computer** near the stove (a Raspberry Pi is plenty) with a USB RS-485 adapter, running
   `thermorossi-rs485 bridge`: MQTT, with Home Assistant's discovery. Tried on a stove.
-- **An ESP32** with an RS-485 transceiver, running the ESPHome component of this repository. Built
-  and tested against recordings and a simulated panel, not yet on a stove.
+- **An ESP32** with an RS-485 transceiver, running the ESPHome component of this repository, and
+  powered from the stove's own port. Tried on a stove.
 
 Both expose the same entities: [docs/home-assistant.md](docs/home-assistant.md).
 
