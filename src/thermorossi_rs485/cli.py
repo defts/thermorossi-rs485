@@ -10,7 +10,7 @@ import signal
 import threading
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
@@ -18,11 +18,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
-from .capture import anonymise, read_capture, replay, write_capture
+from .capture import anonymise, capture_line, read_capture, replay, write_capture
 from .link import Link, open_port
 from .modbus import Frame, Kind
 from .module import Module
 from .panel import run_panel
+from .record import Recorder
 from .stove import DAY_NAMES, MODULE, Stove, day_text
 
 if TYPE_CHECKING:
@@ -90,6 +91,13 @@ def _parser() -> argparse.ArgumentParser:
     bridge.add_argument(
         "--name", default=DEFAULT_NAME, help=f"device name, default: {DEFAULT_NAME}"
     )
+    bridge.add_argument(
+        "--record",
+        type=Path,
+        default=os.environ.get("THERMOROSSI_RECORD") or None,
+        help="keep everything that goes over the bus in this folder, a capture a day "
+        "(default: $THERMOROSSI_RECORD, or no recording)",
+    )
     bridge.set_defaults(run=_bridge)
 
     simulate = commands.add_parser(
@@ -123,7 +131,7 @@ def _capture(args: argparse.Namespace) -> int:
         write_capture(out, [])
         while not stop.is_set() and (end is None or time.monotonic() < end):
             for at, data in link.step():
-                out.write(f"{at - start:.3f} {data.hex()}\n")
+                out.write(capture_line(at - start, data))
                 total += len(data)
             if time.monotonic() - shown >= STATS_EVERY:
                 shown = time.monotonic()
@@ -189,6 +197,7 @@ def _bridge(args: argparse.Namespace) -> int:
         log.error("the broker must be mqtt://[user:password@]host[:port]")
         return 2
     port = open_port(args.port)
+    recorder = None if args.record is None else Recorder(args.record)
     stove, module = Stove(), Module()
     client = _mqtt_client(args.topic)
     bridge = Bridge(
@@ -236,8 +245,12 @@ def _bridge(args: argparse.Namespace) -> int:
     client.loop_start()
     stop = _stop_on_signals()
     log.info("answering as the Wi-Fi module on %s", args.port)
+    on_bus = None
+    if recorder is not None:
+        log.info("recording the bus in %s", args.record)
+        on_bus = _recording(recorder)
     try:
-        Link(port, stove, module).run(stop, bridge.tick)
+        Link(port, stove, module).run(stop, bridge.tick, on_bus)
     finally:
         try:
             if client.is_connected():  # otherwise the broker already holds the last will
@@ -248,7 +261,18 @@ def _bridge(args: argparse.Namespace) -> int:
             log.warning("could not say offline: %s", e)
         client.disconnect()
         client.loop_stop()
+        if recorder is not None:
+            recorder.close()
     return 0
+
+
+def _recording(recorder: Recorder) -> Callable[[float, bytes], None]:
+    def on_bus(at: float, data: bytes) -> None:
+        # The link's times are monotonic; the recording's are the wall clock's, as in Home
+        # Assistant's history.
+        recorder.write(time.time() - (time.monotonic() - at), data)
+
+    return on_bus
 
 
 def _mqtt_client(topic: str) -> mqtt.Client:

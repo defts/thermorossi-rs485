@@ -63,8 +63,8 @@ class Link:
         return self._parser.dropped
 
     def step(self) -> list[tuple[float, bytes]]:
-        """Read what the port has, answer what needs it. Returns what was read, with its time,
-        for a capture."""
+        """Read what the port has, answer what needs it. Returns what went over the bus, read
+        and written, each with its time: what a capture beside the link would hear."""
         data = self._port.read(1)
         if data:
             data += self._port.read(self._port.in_waiting)
@@ -75,31 +75,44 @@ class Link:
                 self._last_byte = None
             return []
         self._last_byte = now
+        chunks = [(now, data)]
         frames = self._parser.feed(data)
         for i, frame in enumerate(frames):
             self.frames += 1
             # Anything heard after a request means the panel did not wait: answering now would
             # talk over it.
             late = i < len(frames) - 1 or self._parser.buffered > 0
-            self._handle(frame, now, late=late)
-        return [(now, data)]
+            answer = self._handle(frame, now, late=late)
+            if answer is not None:
+                chunks.append((self._clock(), answer))
+        return chunks
 
-    def _handle(self, frame: Frame, now: float, *, late: bool) -> None:
+    def _handle(self, frame: Frame, now: float, *, late: bool) -> bytes | None:
         self._stove.observe(frame, now)
         if self._module is None:
-            return
+            return None
         if late:
             if frame.address == MODULE:
                 log.warning("too late to answer %s: the bus has moved on", frame.raw.hex(" "))
-            return
+            return None
         answer = self._module.answer(frame, now)
         if answer is None:
-            return
+            return None
         self._port.write(answer)
         log.debug("answered %s with %s", frame.raw.hex(" "), answer.hex(" "))
+        return answer
 
-    def run(self, stop: threading.Event, on_tick: Callable[[float], None]) -> None:
-        """Step until `stop` is set, calling `on_tick` with the time after each step."""
+    def run(
+        self,
+        stop: threading.Event,
+        on_tick: Callable[[float], None],
+        on_bus: Callable[[float, bytes], None] | None = None,
+    ) -> None:
+        """Step until `stop` is set, calling `on_tick` with the time after each step, and
+        `on_bus` with what went over the bus."""
         while not stop.is_set():
-            self.step()
+            chunks = self.step()
+            if on_bus is not None:
+                for at, data in chunks:
+                    on_bus(at, data)
             on_tick(self._clock())

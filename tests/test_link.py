@@ -65,3 +65,21 @@ def test_no_answer_while_the_next_frame_is_coming() -> None:
     port = FakePort([POLL + read_request(55, 0, 32)[:3]])
     Link(port, Stove(), Module(), clock=Clock()).step()
     assert port.written == []
+
+
+def test_what_the_link_answers_goes_over_the_bus_after_what_it_heard() -> None:
+    port = FakePort([POLL])
+    chunks = Link(port, Stove(), Module(), clock=Clock()).step()
+    assert chunks == [(1000.0, POLL), (1000.0, port.written[0])]
+
+
+def test_run_hands_what_went_over_the_bus_on() -> None:
+    stop = threading.Event()
+    heard: list[bytes] = []
+
+    def on_bus(_at: float, data: bytes) -> None:
+        heard.append(data)
+        stop.set()
+
+    Link(FakePort([POLL]), Stove(), clock=Clock()).run(stop, lambda _now: None, on_bus)
+    assert heard == [POLL]

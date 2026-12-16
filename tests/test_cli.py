@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,44 @@ def test_the_bridge_runs_until_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     client.on_connect(client, None, None, Reason(failure=False), None)
     assert "subscribe" in client.names()
     client.on_message(client, None, Message())  # refused: no panel; must not raise
+
+
+class StoppingPort(FakePort):
+    """Sets `stop` once it has handed out all it holds."""
+
+    def __init__(self, chunks: list[bytes], stop: threading.Event) -> None:
+        super().__init__(chunks)
+        self._stop = stop
+
+    def read(self, size: int = 1) -> bytes:
+        data = super().read(size)
+        if not data:
+            self._stop.set()
+        return data
+
+
+def test_the_bridge_records_what_went_over_the_bus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stop = threading.Event()
+    poll = read_request(66, 0, 4)
+    port = StoppingPort([poll], stop)
+    monkeypatch.setattr(cli, "open_port", lambda _device: port)
+    monkeypatch.setattr(cli, "_mqtt_client", lambda _topic: FakeClient())
+    monkeypatch.setattr(cli, "_stop_on_signals", lambda: stop)
+    argv = ["bridge", "--mqtt", "mqtt://broker", "--record", str(tmp_path)]
+    assert cli.main(argv) == 0
+    (recording,) = tmp_path.glob("*.txt")
+    chunks = read_capture(recording)
+    assert [data for _, data in chunks] == [poll, *port.written]
+    assert abs(chunks[0][0] - time.time()) < 60, "times are the wall clock's"
+
+
+def test_an_empty_record_variable_records_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("THERMOROSSI_RECORD", "")
+    assert cli._parser().parse_args(["bridge"]).record is None
+    monkeypatch.setenv("THERMOROSSI_RECORD", "/var/lib/stove")
+    assert cli._parser().parse_args(["bridge"]).record == Path("/var/lib/stove")
 
 
 @pytest.mark.parametrize("broker", [None, "http://broker", "mqtt://"])

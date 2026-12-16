@@ -3,6 +3,8 @@
 # Put its settings in /etc/thermorossi-rs485.env, readable by root only:
 #   THERMOROSSI_MQTT=mqtt://user:password@broker:1883
 #   THERMOROSSI_PORT=/dev/serial/by-id/usb-...
+# and, to keep a recording of the bus (docs/hardware.md):
+#   THERMOROSSI_RECORD=/var/lib/thermorossi-rs485
 # install the bridge in /opt/thermorossi-rs485 (docs/hardware.md), then:
 #   systemctl enable --now thermorossi-rs485
 #
@@ -20,6 +22,8 @@ ExecStart=/opt/thermorossi-rs485/bin/thermorossi-rs485 bridge
 Restart=always
 RestartSec=1
 DynamicUser=yes
+# Where the recording goes ($THERMOROSSI_RECORD).
+StateDirectory=thermorossi-rs485
 SupplementaryGroups=dialout
 
 [Install]

@@ -54,10 +54,14 @@ def read_capture(path: Path) -> list[Chunk]:
     return chunks
 
 
+def capture_line(time: float, data: bytes) -> str:
+    return f"{time:.3f} {data.hex()}\n"
+
+
 def write_capture(out: TextIO, chunks: Iterable[Chunk]) -> None:
     out.write(HEADER)
     for time, data in chunks:
-        out.write(f"{time:.3f} {data.hex()}\n")
+        out.write(capture_line(time, data))
 
 
 def replay(chunks: Iterable[Chunk]) -> Iterator[tuple[float, Frame]]:

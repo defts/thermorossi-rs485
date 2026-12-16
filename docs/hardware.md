@@ -66,6 +66,15 @@ As a service: [examples/thermorossi-rs485.service](../examples/thermorossi-rs485
 the port by its `/dev/serial/by-id/` name: `/dev/ttyUSB0` can change at the next boot. The port is
 opened for the bridge alone: stop it before a `capture`.
 
+**A recording of the bus.** With `--record` and a folder (or `THERMOROSSI_RECORD`), the bridge
+keeps there everything that goes over the bus, what it hears and what it answers, one capture a
+day (`2026-12-16.txt`). Its times are seconds since the epoch, to line up with Home Assistant's
+history; `decode` reads a day, `anonymise` makes it fit to share. It takes about 75 MB a day,
+and the bridge deletes nothing: with the example service, a line
+`e /var/lib/private/thermorossi-rs485 - - - m:60d` in `/etc/tmpfiles.d/thermorossi-rs485.conf`
+keeps 60 days (systemd 252 or later). A Raspberry Pi has no clock of its own: until it has the
+time from the network, the first seconds after a power cut carry the time it last saved.
+
 **After a power cut** the panel looks for the module only during the 27 s after it powers on. The
 bridge must be answering by then, which a Raspberry Pi booting from the same power cut may not
 manage. Until this is measured ([research.md](research.md)), a stove that came back without its
