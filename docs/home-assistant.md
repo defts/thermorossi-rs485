@@ -69,7 +69,8 @@ days the **schedule** command (`0x0002`): the panel then reads the module's regi
 24-65, and the module answers its own values there but for the ones that change.
 
 - **Refused** while the panel does not poll the module (`panel_link` off): it would never be read.
-- **Refused** to turn on while the fire is shutting down (`phase` = `shutting_down`).
+- **On while the fire shuts down** goes to the panel, which decides: after a start cut short
+  (register 35 at 36), it starts again at once, as from its own button.
 - **A level is refused** outside its range, or not whole.
 - **Off, a level goes for the next start**: the panel takes it, but shows it only once it starts
   (power level unknown, the old fan level until then).

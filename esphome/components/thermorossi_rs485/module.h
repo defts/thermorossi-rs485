@@ -43,7 +43,7 @@ inline constexpr Setting POWER_LEVEL{"power level", POWER, 1, 5};
 inline constexpr Setting FAN_LEVEL{"fan level", FAN, 1, 6};
 
 // Why `command` must not be sent in `state`; nullptr when it can be.
-const char *refusal(Command command, const StoveState &state);
+const char *refusal(const StoveState &state);
 // Why `setting` must not be changed to `value` in `state`; nullptr when it can be.
 const char *setting_refusal(const Setting &setting, int value, const StoveState &state);
 // Why the schedule must not be changed, or turned on or off, in `state`; nullptr when it can be.

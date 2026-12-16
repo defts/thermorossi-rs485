@@ -24,11 +24,9 @@ std::pair<int, int> reads(uint16_t command) {
 
 }  // namespace
 
-const char *refusal(Command command, const StoveState &state) {
+const char *refusal(const StoveState &state) {
   if (!state.panel_link)
     return "the panel does not poll the module";
-  if (command == Command::ON && state.phase == "shutting_down")
-    return "the fire is shutting down";
   return nullptr;
 }
 

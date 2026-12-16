@@ -116,14 +116,12 @@ def test_the_module_stays_silent_for_others() -> None:
 
 
 def test_commands_need_the_panel_to_poll() -> None:
-    assert refusal(Command.OFF, StoveState(panel_link="OFF")) is not None
-    assert refusal(Command.OFF, StoveState(panel_link="ON")) is None
+    assert refusal(StoveState(panel_link="OFF")) is not None
+    assert refusal(StoveState(panel_link="ON")) is None
 
 
-def test_no_start_while_the_fire_shuts_down() -> None:
-    shutting = StoveState(panel_link="ON", phase="shutting_down")
-    assert refusal(Command.ON, shutting) is not None
-    assert refusal(Command.OFF, shutting) is None
+def test_the_panel_decides_on_a_start_while_the_fire_shuts_down() -> None:
+    assert refusal(StoveState(panel_link="ON", phase="shutting_down")) is None
 
 
 def test_the_panel_never_fills_the_mailbox() -> None:

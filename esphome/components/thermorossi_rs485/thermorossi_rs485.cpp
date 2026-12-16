@@ -149,7 +149,7 @@ void ThermorossiRS485::handle_(const Frame &frame, double now, bool late) {
 
 void ThermorossiRS485::command(bool on) {
   const Command command = on ? Command::ON : Command::OFF;
-  if (const char *reason = refusal(command, this->stove_.state(millis_64() / 1000.0, std::nullopt))) {
+  if (const char *reason = refusal(this->stove_.state(millis_64() / 1000.0, std::nullopt))) {
     ESP_LOGW(TAG, "Turning the stove %s refused: %s", on ? "on" : "off", reason);
     return;
   }

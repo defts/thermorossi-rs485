@@ -135,7 +135,7 @@ class Bridge:
         except KeyError:
             log.warning("unknown command %r for the stove", text)
             return
-        reason = refusal(command, self._stove.state(now))
+        reason = refusal(self._stove.state(now))
         if reason is not None:
             log.warning("%s refused: %s", command.name.lower(), reason)
             return

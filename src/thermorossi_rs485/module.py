@@ -77,12 +77,11 @@ class Setting(Enum):
         return self.value[2]
 
 
-def refusal(command: Command, state: StoveState) -> str | None:
-    """Why `command` must not be sent in `state`; None when it can be."""
+def refusal(state: StoveState) -> str | None:
+    """Why on or off must not be sent in `state`; None when it can be. While the fire shuts
+    down, the panel decides: after a start cut short, it starts again at once."""
     if state.panel_link != "ON":
         return "the panel does not poll the module"
-    if command is Command.ON and state.phase == "shutting_down":
-        return "the fire is shutting down"
     return None
 
 

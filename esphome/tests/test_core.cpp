@@ -304,17 +304,16 @@ void the_module_stays_silent_for_others() {
 
 void commands_need_the_panel_to_poll() {
   StoveState state;
-  CHECK(refusal(Command::OFF, state) != nullptr);
+  CHECK(refusal(state) != nullptr);
   state.panel_link = true;
-  CHECK(refusal(Command::OFF, state) == nullptr);
+  CHECK(refusal(state) == nullptr);
 }
 
-void no_start_while_the_fire_shuts_down() {
+void the_panel_decides_on_a_start_while_the_fire_shuts_down() {
   StoveState shutting;
   shutting.panel_link = true;
   shutting.phase = "shutting_down";
-  CHECK(refusal(Command::ON, shutting) != nullptr);
-  CHECK(refusal(Command::OFF, shutting) == nullptr);
+  CHECK(refusal(shutting) == nullptr);
 }
 
 void the_panel_never_fills_the_mailbox() {
@@ -611,11 +610,11 @@ void the_link_drops_when_the_panel_stops_polling() {
   observe(stove, POLL + write_request(MODULE, STATUS, {3}), 100.0);
   const StoveState linked = stove.state(100.0 + LINK_TIMEOUT, {});
   CHECK(linked.status == std::string("working"));
-  CHECK(refusal(Command::OFF, linked) == nullptr);
+  CHECK(refusal(linked) == nullptr);
   const StoveState dropped = stove.state(100.0 + LINK_TIMEOUT + 0.1, {});
   CHECK(!dropped.panel_link);
   CHECK(!dropped.status);  // no longer the panel's word
-  CHECK(refusal(Command::OFF, dropped) != nullptr);
+  CHECK(refusal(dropped) != nullptr);
 }
 
 void a_long_silence_of_the_board_does_not_count_as_auger_time() {
@@ -788,7 +787,7 @@ const Test TESTS[] = {
     TEST(a_single_write_is_echoed),
     TEST(the_module_stays_silent_for_others),
     TEST(commands_need_the_panel_to_poll),
-    TEST(no_start_while_the_fire_shuts_down),
+    TEST(the_panel_decides_on_a_start_while_the_fire_shuts_down),
     TEST(the_panel_never_fills_the_mailbox),
     TEST(after_a_long_silence_the_module_starts_afresh),
     TEST(a_setting_makes_the_panel_read_the_settings_back_changed),

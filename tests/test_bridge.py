@@ -137,14 +137,14 @@ def test_a_command_is_refused_when_the_panel_does_not_poll(setup: Setup) -> None
     assert mailbox(setup.module, 0.6)[1] == 0
 
 
-def test_no_start_while_the_fire_shuts_down(setup: Setup) -> None:
+def test_a_start_cut_short_can_start_again_at_once(setup: Setup) -> None:
     setup.panel_polls(0.0)
     orders = [0] * 64
-    orders[35 - 32] = 6
+    orders[35 - 32] = 36  # shutting down after a start cut short
     setup.hear(read_request(55, 0, 32) + read_response(55, [0] * 32), 0.0)
     setup.hear(write_request(55, 32, orders), 0.0)
     setup.bridge.message(SET, b"ON", retained=False, now=0.5)
-    assert mailbox(setup.module, 0.6)[1] == 0
+    assert mailbox(setup.module, 0.6)[1] == 0x5A00
 
 
 def test_a_retained_command_is_ignored(setup: Setup) -> None:
