@@ -19,6 +19,7 @@ from urllib.parse import unquote, urlsplit
 
 from . import __version__
 from .capture import anonymise, capture_line, read_capture, replay, write_capture
+from .changes import changes, parse_moment, select, time_at
 from .link import Link, open_port
 from .modbus import Frame, Kind
 from .module import Module
@@ -72,6 +73,28 @@ def _parser() -> argparse.ArgumentParser:
     decode = commands.add_parser("decode", help="what a capture says")
     decode.add_argument("file", type=Path, help="capture file")
     decode.set_defaults(run=_decode)
+
+    changed = commands.add_parser(
+        "changes", help="each register's changes in a capture, to tell what one means"
+    )
+    changed.add_argument("file", type=Path, help="capture file, or a day of the bridge's recording")
+    changed.add_argument(
+        "--from",
+        dest="start",
+        type=_moment,
+        help="from this time, HH:MM[:SS] of the recording's day in local time, or seconds",
+    )
+    changed.add_argument("--to", dest="end", type=_moment, help="until this time, as --from")
+    changed.add_argument(
+        "--register",
+        type=int,
+        action="append",
+        help="only this register, measurement or not; may be given more than once",
+    )
+    changed.add_argument(
+        "--all", action="store_true", help="the measurements too (fan speed, temperatures…)"
+    )
+    changed.set_defaults(run=_changes)
 
     anon = commands.add_parser(
         "anonymise", help="copy a capture with its times, clock and schedule replaced"
@@ -177,6 +200,29 @@ def _char(value: int) -> str:
 def _describe(frame: Frame) -> str:
     where = "" if frame.start is None else f" {frame.start}-{frame.start + frame.count - 1}"
     return f"slave {frame.address:3} {frame.kind.value}{where}"
+
+
+def _changes(args: argparse.Namespace) -> int:
+    chunks = read_capture(args.file)
+    if not chunks:
+        return 0
+    first = chunks[0][0]
+    start = None if args.start is None else time_at(args.start, first)
+    end = None if args.end is None else time_at(args.end, first)
+    if start is not None and end is not None and end < start:
+        log.error("--to comes before --from")
+        return 2
+    found = changes(replay(chunks))
+    for change in select(found, start=start, end=end, registers=args.register, noisy=args.all):
+        print(change.line())
+    return 0
+
+
+def _moment(text: str) -> float:
+    try:
+        return parse_moment(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def _anonymise(args: argparse.Namespace) -> int:

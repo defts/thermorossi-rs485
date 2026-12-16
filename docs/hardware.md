@@ -69,8 +69,8 @@ opened for the bridge alone: stop it before a `capture`.
 **A recording of the bus.** With `--record` and a folder (or `THERMOROSSI_RECORD`), the bridge
 keeps there everything that goes over the bus, what it hears and what it answers, one capture a
 day (`2026-12-16.txt`). Its times are seconds since the epoch, to line up with Home Assistant's
-history; `decode` reads a day, `anonymise` makes it fit to share. It takes about 75 MB a day,
-and the bridge deletes nothing: with the example service, a line
+history; `decode` and `changes` read a day, `anonymise` makes it fit to share. It takes about
+75 MB a day, and the bridge deletes nothing: with the example service, a line
 `e /var/lib/private/thermorossi-rs485 - - - m:60d` in `/etc/tmpfiles.d/thermorossi-rs485.conf`
 keeps 60 days (systemd 252 or later). A Raspberry Pi has no clock of its own: until it has the
 time from the network, the first seconds after a power cut carry the time it last saved.

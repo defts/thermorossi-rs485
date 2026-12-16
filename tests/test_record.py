@@ -1,6 +1,5 @@
 import logging
 import time
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,15 +9,6 @@ from thermorossi_rs485.capture import HEADER, read_capture
 from thermorossi_rs485.record import Recorder
 
 NOON = datetime(2026, 1, 5, 12, tzinfo=UTC).timestamp()
-
-
-@pytest.fixture
-def paris(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("TZ", "Europe/Paris")
-    time.tzset()
-    yield
-    monkeypatch.undo()
-    time.tzset()
 
 
 @pytest.mark.usefixtures("paris")

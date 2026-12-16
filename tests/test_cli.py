@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,8 @@ import pytest
 from fakes import FIXTURES, FakePort
 
 from thermorossi_rs485 import cli
-from thermorossi_rs485.capture import read_capture
-from thermorossi_rs485.modbus import read_request
+from thermorossi_rs485.capture import read_capture, write_capture
+from thermorossi_rs485.modbus import read_request, read_response
 from thermorossi_rs485.module import Command
 from thermorossi_rs485.panel import Panel
 
@@ -25,6 +26,70 @@ def test_decode_tells_the_story_and_the_last_state(capsys: pytest.CaptureFixture
     assert "firmware: Nome Firmware xx 23-09-2020 PWB.v. 2000-00-00" in out
     last = json.loads(out.split("last state:\n", 1)[1])
     assert last["stove_clock"] == "Mon 12:00"
+
+
+def test_changes_tells_the_phases_and_leaves_the_measurements_out(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["changes", str(FIXTURES / "on-off.txt")]) == 0
+    out = capsys.readouterr().out
+    assert "orders  35       0 →     12" in out
+    assert "board    5" not in out
+    assert cli.main(["changes", str(FIXTURES / "on-off.txt"), "--all"]) == 0
+    assert "board    5" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("paris")
+def test_changes_of_one_register_within_a_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    noon = datetime(2026, 1, 5, 12, tzinfo=UTC).timestamp()  # 13:00 in Paris
+    recording = tmp_path / "2026-01-05.txt"
+    request = read_request(55, 0, 32)
+    with recording.open("w") as out:
+        write_capture(
+            out,
+            [
+                (noon + t, data)
+                for i, t in enumerate([0.0, 60.0, 120.0, 180.0])
+                for data in (
+                    request,
+                    read_response(55, [3, 3, 3, 3 - 2 * (i % 2), 50 + i] + [0] * 27),
+                )
+            ],
+        )
+    argv = ["changes", str(recording), "--from", "13:00:30", "--to", "13:02:30"]
+    assert cli.main([*argv, "--register", "3", "--register", "4"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "13:01:00.000  board    3       3 →      1  (0x0003 → 0x0001)",
+        "13:01:00.000  board    4      50 →     51  (0x0032 → 0x0033)",
+        "13:02:00.000  board    3       1 →      3  (0x0001 → 0x0003)",
+        "13:02:00.000  board    4      51 →     52  (0x0033 → 0x0034)",
+    ]
+
+
+def test_changes_of_a_capture_within_seconds(capsys: pytest.CaptureFixture[str]) -> None:
+    argv = ["changes", str(FIXTURES / "on-off.txt"), "--from", "10", "--to", "20"]
+    assert cli.main([*argv, "--register", "35"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "    16.906  orders  35      12 →     13  (0x000c → 0x000d)"
+    ]
+
+
+def test_a_window_the_wrong_way_round_is_refused() -> None:
+    argv = ["changes", str(FIXTURES / "on-off.txt"), "--from", "20", "--to", "10"]
+    assert cli.main(argv) == 2
+
+
+def test_a_time_that_is_not_one_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["changes", str(FIXTURES / "on-off.txt"), "--from", "12:xx"])
+
+
+def test_an_empty_capture_has_no_changes(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# nothing\n")
+    assert cli.main(["changes", str(empty)]) == 0
 
 
 def test_anonymise_writes_a_capture(tmp_path: Path) -> None:

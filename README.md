@@ -62,6 +62,7 @@ its main switch turned off and on again, once it is cold.
 |---|---|---|
 | `thermorossi-rs485 capture FILE` | records the bus | nothing |
 | `thermorossi-rs485 decode FILE` | tells what a capture says: frames, state changes, last state | |
+| `thermorossi-rs485 changes FILE` | lists each register's changes in a capture, by source: to tell what a register means | |
 | `thermorossi-rs485 anonymise FILE OUT` | copies a capture with its times, clock and schedule replaced, to share it | |
 | `thermorossi-rs485 bridge` | answers as the Wi-Fi module and bridges to MQTT | answers to the panel |
 | `thermorossi-rs485 simulate --port P` | plays the stove's panel, to try a module on the bench; gives up on a bus that already talks | polls of address 66 |

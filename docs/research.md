@@ -6,7 +6,8 @@ them, safest first.
 ## Rules
 
 - **Listen before sending.** A capture runs through every trial
-  (`thermorossi-rs485 capture`, the bridge's recording, or the module's own log).
+  (`thermorossi-rs485 capture`, the bridge's recording, or the module's own log);
+  `thermorossi-rs485 changes` lists what each register did during it.
 - **Only the module's registers change.** Nothing is ever sent to the power board (slave 55): the
   panel drives the combustion through it. A trial changes what the module answers, and the panel
   decides.

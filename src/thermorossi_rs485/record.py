@@ -1,7 +1,7 @@
 """The bridge's recording: everything that goes over the bus, one capture file a day.
 
 The files are captures (`capture.py`) whose times are seconds since the epoch, so that what was
-heard lines up with Home Assistant's history. `decode` and `anonymise` read them.
+heard lines up with Home Assistant's history. `decode`, `changes` and `anonymise` read them.
 """
 
 from __future__ import annotations
