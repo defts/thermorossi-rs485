@@ -2,8 +2,9 @@
 
 What travels on the RJ45 port at the back of a Thermorossi pellet stove, and how the Wi-Fi module
 talks to the stove. Everything here was measured on one stove, a **7000 TCOM** whose control panel
-reports the firmware `Nome Firmware xx 23-09-2020`. An idle capture from a **POPSTAR 10**, panel
-and power board only, shows the same frames; its differences are noted where they fall. Other
+reports the firmware `Nome Firmware xx 23-09-2020`. Two captures from a **POPSTAR 10** (panel
+`Nome Firmware xx 07-02-2024`, power board `PWB.v. 2016-05-19`), one idle, one from power-on with a
+module that only answers, show the same frames; its differences are noted where they fall. Other
 models may differ: check with a read-only capture before writing anything.
 
 ```mermaid
@@ -73,9 +74,9 @@ speed, the phase of the fire, the auger.
 | 5 | exhaust fan speed, measured (rpm) | follows register 40 within ~6 s |
 | 7 | room fan level, echoed × 10 | 170 to 650 |
 | 8 | tied to the exhaust fan (drive level?) | 210 to 1000 |
-| 10, 13 | an internal temperature (°C); the stove has no room probe | 24 to 31 |
+| 10, 13 | the power board's temperature (°C), confirmed by the POPSTAR 10's owner; neither stove has a room probe | 20 to 31 |
 | 12 | flue gas temperature (°C) | 25 cold, ~160 at power 2 |
-| 14-17 | analog inputs, signed, constant (unconnected probes?) | about −183, −143, −118, −102; 1111, 1111, 1111, 22 on the POPSTAR 10 |
+| 14-17 | analog inputs, signed, constant (unconnected probes?); on the POPSTAR 10, 17 is the pellet hopper's temperature (°C), confirmed by its owner | about −183, −143, −118, −102; 1111, 1111, 1111, 22 to 26 on the POPSTAR 10 |
 | 1, 20 | constants | 8371, 16384 |
 
 ### Registers written by the panel (32-95)
@@ -83,9 +84,9 @@ speed, the phase of the fire, the auger.
 | Reg | Meaning | Seen |
 |---|---|---|
 | 35 | phase, + 32 for a sub-step | see below |
-| 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off |
+| 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off; 48 for level 4 on the POPSTAR 10 |
 | 40 | exhaust fan speed setpoint (rpm), ramped | 2600 at start, 1600 during ignition, 1800 to 2050+ burning, 2400 while shutting down |
-| 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5 |
+| 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5; `0x282D` for power 3 on the POPSTAR 10 |
 | 32, 33, 43, 46 | constants | 26025, 2, 450, 32 |
 | 42 | a constant that differs between models | 55; 10 on the POPSTAR 10 |
 
@@ -113,6 +114,10 @@ After power-on, the panel sends to address **66** (`0x42`) a read of registers 0
 (`42 03 00 00 00 04 4a fa`), about every 0.8 s. With no answer for about 27 seconds, it stops and
 does not ask again until the next power-on.
 
+The 7000 TCOM's panel asks for it in its first second. The POPSTAR 10's first tries two other
+addresses, once each and with no answer: **33** (`0x21`, read 96-103, write 104-111) then **11**
+(`0x0B`, read 112-119, write 120-127); it comes to 66 after about 4 s.
+
 Answering with register 0 = `0x8000` and register 3 = `0x2006` (registers 1 and 2 at 0) is enough:
 the panel adopts the module at once. Once adopted, the module is polled for good: with no answer
 for five minutes, the stove off, the panel kept polling every 0.8 s and took the module back at
@@ -126,9 +131,9 @@ its first answer. Longer silences, and silences while burning, have not been tri
   The other bits change nothing (0 to 14 tried, bit 15 set).
 - **Register 2 is the module's.** The panel keeps what it reads there and writes it back with
   registers 1-24. Values 1, `0x0100`, `0x8000` and 3 showed no other effect.
-- **Register 3 is the panel's.** It writes `0x2000` into it at detection and again whenever it
-  reads anything else. No value the module put there changed what the panel does (every bit tried,
-  with register 0 asking for everything or not).
+- **Register 3 is the panel's.** It writes `0x2000` (`0x3004` on the POPSTAR 10) into it at
+  detection and again whenever it reads anything else. No value the module put there changed what
+  the panel does (every bit tried, with register 0 asking for everything or not).
 
 ### Timing
 
@@ -150,9 +155,9 @@ Then, while the module answers:
 | What | How often |
 |---|---|
 | read registers 0-3 | every cycle, about 0.8 s |
-| write register 3 = `0x2000` | about every 1.6 s |
+| write register 3 = `0x2000` (`0x3004` on the POPSTAR 10) | about every 1.6 s |
 | write register 22 (clock) | every minute |
-| write registers 1-24 | whenever one of them changes, flue gas temperature included |
+| write registers 1-24 | whenever one of them changes, flue gas temperature included; on the POPSTAR 10, every 2 to 3 s, changed or not |
 
 Most of the schedule (registers 25-65; 24 also comes with 1-24) and the firmware strings are
 written only at detection, or when the module asks for them through register 0.
@@ -166,7 +171,7 @@ values in *Seen* were checked on this stove, the others come from there.
 | 0 | handshake | bit 15: the module holds the panel's registers ([above](#registers-0-2-and-3)) | `0x8000` |
 | 1 | command mailbox | [see below](#commands) | |
 | 2 | the module's, kept by the panel | | 0 |
-| 3 | model flags | what the stove has, from the panel: bit 13 Wi-Fi, bit 6 room control (official module's page) | `0x2000`: Wi-Fi only |
+| 3 | model flags | what the stove has, from the panel: bit 13 Wi-Fi, bit 6 room control, bit 2 "Air ARM" (official module's page) | `0x2000`: Wi-Fi only; `0x3004` on the POPSTAR 10: Wi-Fi, "Air ARM", and bit 12, unknown |
 | 4, 5 | firmware versions (official module's page) | | 0; 1884 and 1884 after the info command |
 | 6 | status (low byte) | 0 or 1 off, 2 start, 3 work, 4 wait on, 5 temperature reached, 6 no schedule, 7 wait time (off, schedule armed), 8 stop (alarm), 9 summer shutdown | 1, 2, 3, 7 |
 | 7 | flags | bit 0 schedule enabled, the module can set it; bit 6 room control, refused by a panel without it (register 3); bit 7 set while burning | 1 off, 129 burning, 0 schedule disabled |
@@ -176,7 +181,7 @@ values in *Seen* were checked on this stove, the others come from there.
 | 13 | room fan level | 1-6; the module can set it | 1, 2 |
 | 15 | temperature setpoint | °C = value × 0.25 − 18; the module can set it, this stove's display (no room probe) does not offer it | 156, 160 |
 | 16 | room temperature (room control) | same encoding; 0 without a probe | 0; never read by a panel without room control |
-| 17-20 | water probes | 99 on an air stove | 99 |
+| 17-20 | water probes | 99 on an air stove | 99; 99, 26, 1111, 99 on the POPSTAR 10 (18 the hopper's temperature?) |
 | 21 | flue gas temperature | °C | 31 to 35 cold |
 | 22 | clock | day × 2048 + hour × 64 + minute, day 0 = Monday | checked against the date |
 | 23 | unknown | | 0; 44-45 after the info command |
@@ -251,3 +256,5 @@ The method and the next trials: [research.md](research.md).
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
 - The unknown board registers, and the alarms other than bits 0 and 2.
+- On the POPSTAR 10: what addresses 33 and 11 are for, bit 12 of register 3, and whether the
+  module's register 18 is the hopper's temperature: both it and the flue gas were at 26.
