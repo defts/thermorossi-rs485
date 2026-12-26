@@ -85,7 +85,7 @@ its main switch turned off and on again, once it is cold.
 | Model | Panel firmware | Read | On/off | Power and fan levels | Schedule and its switch |
 |---|---|---|---|---|---|
 | 7000 TCOM | 23-09-2020 | yes | yes | yes | yes |
-| POPSTAR 10 | 07-02-2024 | yes, with its owner's own module | not tried | not tried | not tried |
+| POPSTAR 10 | 07-02-2024 | yes, with its owner's own module | not tried | power 1 to 3, with the same module; fan not tried | not tried |
 
 Tried with the Linux bridge; the ESP32 has run against recordings and the simulated panel only.
 

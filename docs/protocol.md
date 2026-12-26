@@ -84,7 +84,7 @@ speed, the phase of the fire, the auger.
 | Reg | Meaning | Seen |
 |---|---|---|
 | 35 | phase, + 32 for a sub-step | see below |
-| 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off; 48 for level 4 on the POPSTAR 10 |
+| 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off; on the POPSTAR 10, 41 and 48 for levels 3 and 4, 0 in natural convection |
 | 40 | exhaust fan speed setpoint (rpm), ramped | 2600 at start, 1600 during ignition, 1800 to 2050+ burning, 2400 while shutting down |
 | 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5; `0x282D` for power 3 on the POPSTAR 10 |
 | 32, 33, 43, 46 | constants | 26025, 2, 450, 32 |
