@@ -47,7 +47,7 @@ Diagnostics:
 | `clock_offset` | sensor, min | Clock offset | stove clock minus the local time, taken when the panel writes its clock | module reg 22 | yes |
 | `exhaust_fan_speed` | sensor, rpm | Exhaust fan speed | measured | board reg 5 | no |
 | `board_temperature` | sensor, °C | Board temperature | inside the stove | board reg 10 | no |
-| `auger` | binary sensor, running | Auger | probably the pellet auger | board reg 2 bit 0 | no |
+| `auger` | binary sensor, running | Auger | the pellet auger | board reg 2 bit 0 | no |
 | `auger_run_time` | sensor, s, total increasing | Auger run time | time with `auger` on since the start; calibrated against the pellets burnt, it estimates the consumption | board reg 2 bit 0 | no |
 
 - A value the panel has not sent yet is unknown. After the bridge restarts, the module asks the
