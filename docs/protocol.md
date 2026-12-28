@@ -68,7 +68,7 @@ speed, the phase of the fire, the auger.
 
 | Reg | Meaning | Seen |
 |---|---|---|
-| 2 | bit 0 toggles every 3-4 s while burning (pellet auger, probably) | 96 / 97 |
+| 2 | bit 0: the pellet auger, probably; on once per cycle while burning, as [register 44](#the-auger) orders | 96 / 97 |
 | 3 | unknown | 3 at rest, 1 during the start |
 | 4 | analog input, noisy | 49-51 |
 | 5 | exhaust fan speed, measured (rpm) | follows register 40 within ~6 s |
@@ -86,7 +86,7 @@ speed, the phase of the fire, the auger.
 | 35 | phase, + 32 for a sub-step | see below |
 | 37 | room fan level | 17, 22, 28, 36, 45, 65 for levels 1 to 6; 0 when off; on the POPSTAR 10, 41 and 48 for levels 3 and 4, 0 in natural convection |
 | 40 | exhaust fan speed setpoint (rpm), ramped | 2600 at start, 1600 during ignition, 1800 to 2050+ burning, 2400 while shutting down |
-| 44 | `0x50nn` while burning, 0 when off; low byte = pellet load per power level | 37, 41, 60, 76, 100 for power 1 to 5; `0x282D` for power 3 on the POPSTAR 10 |
+| 44 | [the auger](#the-auger): high byte, its cycle in tenths of a second; low byte, how much of it the auger runs | 0 when off; `0x50nn` while burning, `nn` 37, 41, 60, 76, 100 for power 1 to 5; `0x282D` for power 3 on the POPSTAR 10 |
 | 32, 33, 43, 46 | constants | 26025, 2, 450, 32 |
 | 42 | a constant that differs between models | 55; 10 on the POPSTAR 10 |
 
@@ -105,6 +105,15 @@ Phases of register 35, the sub-step bit (32) removed:
 
 The status (module register 6) stays 2, start, until well after the flame: 24 minutes from the
 command on a stove started still hot.
+
+### The auger
+
+What register 44 orders, against bit 0 of register 2 over 24 hours of burning:
+
+- **High byte: the cycle.** `0x50` is 80, and the bit comes on every 8.0 s. On the POPSTAR 10,
+  `0x28` is 40, and its owner gives a cycle of 4 s.
+- **Low byte: the time on.** The bit is on 33, 36, 53 and 67 % of the time at power 1 to 4 (37, 41,
+  60, 76): in proportion, about 0.07 s a cycle per unit. Power 5 was not measured.
 
 ## The panel and the Wi-Fi module
 
@@ -256,5 +265,7 @@ The method and the next trials: [research.md](research.md).
 - After a power cut, whether the module can come up within the 27-second window, or the panel can
   be made to look again without a power cycle.
 - The unknown board registers, and the alarms other than bits 0 and 2.
+- Whether the low byte of register 44 is a time or a share of the cycle: its value at power 1 on the
+  POPSTAR 10, whose auger is set to 0.8 s every 4 s there, would tell (about 11 or 23).
 - On the POPSTAR 10: what addresses 33 and 11 are for, bit 12 of register 3, and whether the
   module's register 18 is the hopper's temperature: both it and the flue gas were at 26.
